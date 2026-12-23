@@ -10,8 +10,7 @@
     <link rel="stylesheet" href="style.css">
 
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
-
-    <script src="script.js" defer></script>
+    <script defer src="script.js"></script>
 </head>
 <body>
 
@@ -21,7 +20,15 @@
 
     <main>
         <section>
-            <h2>Artikel hinzufügen</h2>
+            <div class="modus">
+                <button type="button" id="zugang" class="aktiv">
+                    ＋ Zugang
+                </button>
+
+                <button type="button" id="entnahme">
+                    − Entnahme
+                </button>
+            </div>
 
             <form id="buchung">
 
@@ -33,9 +40,7 @@
                     Scanner schließen
                 </button>
 
-                <div id="reader" hidden
-                     style="width: 100%; max-width: 400px; margin: auto;">
-                </div>
+                <div id="reader" hidden></div>
 
                 <label for="name">Artikelname</label>
                 <input id="name" type="text" required>
@@ -63,11 +68,14 @@
                     <option>Pck</option>
                 </select>
 
-                <label for="mhd">Mindesthaltbarkeitsdatum</label>
+                <label for="mhd" id="mhdLabel">
+                    Mindesthaltbarkeitsdatum
+                </label>
+
                 <input id="mhd" type="date">
 
-                <button type="submit">
-                    Artikel hinzufügen
+                <button type="submit" id="buchungsButton">
+                    Zugang buchen
                 </button>
 
             </form>

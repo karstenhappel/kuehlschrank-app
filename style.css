@@ -50,6 +50,13 @@ button {
     padding: 12px;
     border: 1px solid #cbd5e1;
     border-radius: 8px;
+    min-height: 44px;
+}
+
+input,
+select {
+    width: 100%;
+    background: white;
 }
 
 button {
@@ -62,20 +69,94 @@ button {
 }
 
 button:hover {
-    background: #15803d;
+    filter: brightness(0.9);
 }
 
-/* Artikel im Bestand */
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+/* Zugangs- und Entnahmemodus */
+
+.modus {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 20px;
+}
+
+.modus button {
+    flex: 1;
+    background: #f1f5f9;
+    color: #475569;
+    padding: 16px;
+}
+
+#zugang.aktiv {
+    background: #16a34a;
+    color: white;
+}
+
+#entnahme.aktiv {
+    background: #dc2626;
+    color: white;
+}
+
+#buchungsButton.rot {
+    background: #dc2626;
+}
+
+/* Barcode-Scanner und Produktsuche */
+
+#scannerStart,
+#produktSuche {
+    background: #2563eb;
+}
+
+#scannerStop {
+    background: #64748b;
+}
+
+#reader {
+    width: 100%;
+    max-width: 400px;
+    margin: auto;
+}
+
+#suchStatus {
+    font-size: 14px;
+    color: #475569;
+    margin: 5px 0;
+}
+
+#suchStatus:empty {
+    display: none;
+}
+
+/* Artikelbestand */
 
 .artikel {
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr auto auto;
     align-items: center;
-    justify-content: space-between;
     gap: 10px;
     padding: 14px;
     margin-bottom: 10px;
     border: 1px solid #e2e8f0;
     border-radius: 10px;
+}
+
+.artikel button {
+    width: 44px;
+    margin: 0;
+}
+
+.artikel button:first-of-type {
+    background: #dc2626;
 }
 
 .warnung {
@@ -86,7 +167,7 @@ button:hover {
     background: #fee2e2;
 }
 
-/* Darstellung auf Smartphones */
+/* Smartphone-Darstellung */
 
 @media (max-width: 480px) {
     body {
@@ -95,5 +176,9 @@ button:hover {
 
     section {
         padding: 16px;
+    }
+
+    h1 {
+        font-size: 24px;
     }
 }

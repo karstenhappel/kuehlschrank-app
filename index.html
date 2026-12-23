@@ -6,11 +6,11 @@
 
     <title>Kühlschrank-Inventur</title>
 
-    <link rel="stylesheet" href="style.css?v=2.1">
+    <link rel="stylesheet" href="style.css?v=2.2">
 
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 
-    <script type="module" src="script.js?v=2.1"></script>
+    <script type="module" src="script.js?v=2.2"></script>
 </head>
 <body>
 
@@ -19,10 +19,7 @@
 
         <div id="kontoBereich" hidden>
             <p id="benutzerEmail"></p>
-
-            <button type="button" id="abmelden">
-                Abmelden
-            </button>
+            <button type="button" id="abmelden">Abmelden</button>
         </div>
     </header>
 
@@ -59,6 +56,7 @@
         </div>
 
         <section>
+
             <div class="modus">
 
                 <button type="button" id="zugang" class="aktiv">
@@ -141,6 +139,8 @@
 
                 <p id="suchStatus" aria-live="polite"></p>
 
+                <div id="produktVorschau" hidden></div>
+
                 <label for="menge">Menge</label>
                 <input id="menge" type="number" min="0.01"
                        step="any" value="1" required>
@@ -171,8 +171,49 @@
         </section>
 
         <section>
+
             <h2>Aktueller Bestand</h2>
+
+            <div class="bestand-filter">
+
+                <label for="bestandSuche">Artikel suchen</label>
+
+                <input id="bestandSuche" type="search"
+                       placeholder="z. B. Milch">
+
+                <label for="kategorieFilter">Kategorie</label>
+
+                <select id="kategorieFilter">
+
+                    <option value="">Alle Kategorien</option>
+                    <option value="obst">Obst &amp; Gemüse</option>
+                    <option value="milch">Milchprodukte &amp; Eier</option>
+                    <option value="fleisch">Fleisch &amp; Fisch</option>
+                    <option value="getraenke">Getränke</option>
+                    <option value="brot">Brot &amp; Backwaren</option>
+                    <option value="aufstrich">Aufstriche &amp; Saucen</option>
+                    <option value="snacks">Süßes &amp; Snacks</option>
+                    <option value="vorraete">Vorräte &amp; Grundzutaten</option>
+                    <option value="fertig">Tiefkühl &amp; Fertiggerichte</option>
+                    <option value="sonstiges">Sonstiges</option>
+
+                </select>
+
+            </div>
+
+            <p id="bestandAnzahl" role="status"></p>
+
             <div id="bestand"></div>
+
+            <p class="bildquelle">
+                Produktinformationen und Bilder:
+                <a href="https://world.openfoodfacts.org/"
+                   target="_blank" rel="noopener noreferrer">
+                    Open Food Facts
+                </a>
+                (Daten: ODbL, Bilder: CC BY-SA).
+            </p>
+
         </section>
 
         <section>

@@ -105,7 +105,7 @@ $("abmelden").addEventListener("click", async () => {
 });
 
 
-// ANMELDUNG UND MITGLIEDSCHAFT PRÜFEN
+// MITGLIEDSCHAFT PRÜFEN
 
 onAuthStateChanged(auth, async benutzer => {
 
@@ -129,6 +129,13 @@ onAuthStateChanged(auth, async benutzer => {
     $("journalTabelle").replaceChildren();
     $("suchStatus").textContent = "";
     $("buchung").reset();
+
+    $("bestandSuche").value = "";
+    $("kategorieFilter").value = "";
+    $("bestandAnzahl").textContent = "";
+
+    $("produktVorschau").hidden = true;
+    $("produktVorschau").replaceChildren();
 
     await scannerStoppen(false);
 
@@ -176,7 +183,6 @@ onAuthStateChanged(auth, async benutzer => {
         $("appBereich").hidden = false;
 
         modusWaehlen("Zugang");
-
         datenbankVerbinden(aktuelleSitzung);
 
     } catch (fehler) {
@@ -190,7 +196,7 @@ onAuthStateChanged(auth, async benutzer => {
 });
 
 
-// LIVE-DATENBANK VERBINDEN
+// LIVE-DATENBANK
 
 function datenbankVerbinden(aktuelleSitzung) {
 
@@ -245,7 +251,6 @@ function datenbankVerbinden(aktuelleSitzung) {
             journalOnline = !snapshot.metadata.fromCache;
 
             journalAnzeigen();
-
             aktualisieren();
         },
 
@@ -344,8 +349,7 @@ function modusWaehlen(neuerModus) {
         : "Entnahme buchen";
 
     $("buchungsButton").classList.toggle(
-        "rot",
-        !istZugang
+        "rot", !istZugang
     );
 
     $("suchStatus").textContent = "";
@@ -370,12 +374,16 @@ $("buchung").addEventListener("submit", async event => {
     const erfolgreich = await buchen(artikel);
 
     if (erfolgreich) {
+
         $("buchung").reset();
+
+        formularVorschau();
+        scanMeldung("");
     }
 });
 
 
-// EINDEUTIGE PRODUKT-ID ERZEUGEN
+// PRODUKT-ID ERZEUGEN
 
 async function produktId(artikel) {
 
@@ -387,8 +395,7 @@ async function produktId(artikel) {
     const daten = new TextEncoder().encode(text);
 
     const hash = await crypto.subtle.digest(
-        "SHA-256",
-        daten
+        "SHA-256", daten
     );
 
     return Array.from(new Uint8Array(hash))
@@ -438,7 +445,6 @@ async function buchen(artikel, zielMhd = null) {
     try {
 
         const id = await produktId(artikel);
-
         const produktRef = doc(db, "produkte", id);
 
         await runTransaction(db, async transaktion => {
@@ -452,7 +458,6 @@ async function buchen(artikel, zielMhd = null) {
                 : {};
 
             const chargen = { ...(bisher.chargen || {}) };
-
             const teile = [];
 
             for (const menge of Object.values(chargen)) {
@@ -485,7 +490,7 @@ async function buchen(artikel, zielMhd = null) {
 
             } else {
 
-                // Frühestes MHD zuerst entnehmen
+                // Frühestes Mindesthaltbarkeitsdatum zuerst
 
                 const schluesselListe = Object.keys(chargen)
                     .filter(key =>
@@ -539,8 +544,6 @@ async function buchen(artikel, zielMhd = null) {
                 }
             }
 
-            // Leere Chargen entfernen
-
             for (const key of Object.keys(chargen)) {
 
                 if (chargen[key] <= 0) {
@@ -559,8 +562,6 @@ async function buchen(artikel, zielMhd = null) {
             const barcode =
                 artikel.barcode || bisher.barcode || "";
 
-            // Gemeinsamen Bestand speichern
-
             transaktion.set(produktRef, {
                 name: name,
                 barcode: barcode,
@@ -569,8 +570,6 @@ async function buchen(artikel, zielMhd = null) {
                 chargen: chargen,
                 aktualisiert: serverTimestamp()
             });
-
-            // Buchungsjournal aktualisieren
 
             for (const teil of teile) {
 
@@ -650,7 +649,581 @@ function zeitFormatieren(zeit) {
 }
 
 
-// BESTAND ANZEIGEN
+// PRODUKTBILDER UND KATEGORIEN
+
+const kategorien = [
+
+    {
+        id: "obst",
+        titel: "Obst & Gemüse",
+        icon: "🥦",
+        tags: [
+            "fruits", "vegetables", "fresh-fruits",
+            "fresh-vegetables",
+            "fruits-and-vegetables-based-foods"
+        ],
+        muster: /apfel|äpfel|banane|tomat|gurke|kartoffel|karotte|möhre|paprika|salat|zwiebel|brokkoli|obst|gemüse|beeren|orange|zitrone|avocado/i
+    },
+
+    {
+        id: "milch",
+        titel: "Milchprodukte & Eier",
+        icon: "🥛",
+        tags: [
+            "dairies", "milks", "cheeses",
+            "yogurts", "eggs", "butters", "creams"
+        ],
+        muster: /milch|joghurt|jogurt|käse|quark|sahne|butter|skyr|eier|kefir|frischkäse/i
+    },
+
+    {
+        id: "fleisch",
+        titel: "Fleisch & Fisch",
+        icon: "🥩",
+        tags: [
+            "meats", "fishes", "seafood",
+            "sausages", "hams", "poultries"
+        ],
+        muster: /fleisch|wurst|schinken|hähnchen|huhn|lachs|thunfisch|fisch|salami|hackfleisch|steak/i
+    },
+
+    {
+        id: "getraenke",
+        titel: "Getränke",
+        icon: "🧃",
+        tags: [
+            "beverages", "waters", "fruit-juices",
+            "soft-drinks", "coffees", "teas"
+        ],
+        muster: /saft|wasser|cola|limonade|getränk|kaffee|tee|bier|wein|eistee/i
+    },
+
+    {
+        id: "brot",
+        titel: "Brot & Backwaren",
+        icon: "🍞",
+        tags: [
+            "breads", "baguettes",
+            "bread-rolls", "viennoiseries"
+        ],
+        muster: /brot|brötchen|toast|baguette|croissant|brezel|bagel/i
+    },
+
+    {
+        id: "aufstrich",
+        titel: "Aufstriche & Saucen",
+        icon: "🥫",
+        tags: [
+            "spreads", "sweet-spreads",
+            "chocolate-spreads", "jams", "sauces",
+            "mustards", "ketchups", "mayonnaises"
+        ],
+        muster: /nutella|aufstrich|marmelade|konfitüre|senf|ketchup|mayonnaise|sauce|soße|pesto|honig/i
+    },
+
+    {
+        id: "snacks",
+        titel: "Süßes & Snacks",
+        icon: "🍫",
+        tags: [
+            "snacks", "sweet-snacks", "salty-snacks",
+            "chocolates", "biscuits-and-cakes",
+            "ice-creams", "nuts"
+        ],
+        muster: /schokolade|keks|chips|snack|nuss|nüss|gummibär|bonbon|praline|kuchen|milchschnitte|speiseeis/i
+    },
+
+    {
+        id: "vorraete",
+        titel: "Vorräte & Grundzutaten",
+        icon: "🍚",
+        tags: [
+            "pastas", "rices", "flours", "canned-foods",
+            "vegetable-oils", "spices", "sugars", "legumes"
+        ],
+        muster: /nudel|pasta|reis|mehl|zucker|öl|gewürz|konserve|linse|haferflocken|müsli|salz/i
+    },
+
+    {
+        id: "fertig",
+        titel: "Tiefkühl & Fertiggerichte",
+        icon: "🍕",
+        tags: [
+            "meals", "pizzas",
+            "frozen-foods", "soups"
+        ],
+        muster: /pizza|tiefkühl|fertiggericht|lasagne|suppe|auflauf|eintopf/i
+    },
+
+    {
+        id: "sonstiges",
+        titel: "Sonstiges",
+        icon: "📦",
+        tags: [],
+        muster: /$a/
+    }
+];
+
+const kategorieReihenfolge = [
+    "aufstrich",
+    "fertig",
+    "snacks",
+    "getraenke",
+    "brot",
+    "milch",
+    "fleisch",
+    "vorraete",
+    "obst"
+];
+
+
+// PASSENDE KATEGORIE ERMITTELN
+
+function kategorieFinden(name, daten) {
+
+    const tags = Array.isArray(daten?.tags)
+        ? daten.tags
+        : [];
+
+    // Zuerst Kategorien aus Open Food Facts prüfen
+
+    for (const id of kategorieReihenfolge) {
+
+        const kat = kategorien.find(k => k.id === id);
+
+        if (kat.tags.some(tag =>
+            tags.includes("en:" + tag)
+        )) {
+
+            return kat;
+        }
+    }
+
+    // Anschließend den Produktnamen prüfen
+
+    for (const id of kategorieReihenfolge) {
+
+        const kat = kategorien.find(k => k.id === id);
+
+        if (kat.muster.test(name || "")) {
+            return kat;
+        }
+    }
+
+    return kategorien[kategorien.length - 1];
+}
+
+
+// SICHERE BILDADRESSEN
+
+function sichereBildUrl(wert) {
+
+    try {
+
+        const url = new URL(wert);
+
+        return url.protocol === "https:" &&
+            [
+                "images.openfoodfacts.org",
+                "static.openfoodfacts.org"
+            ].includes(url.hostname)
+
+            ? url.href
+            : "";
+
+    } catch (fehler) {
+
+        return "";
+    }
+}
+
+
+// PRODUKTINFORMATIONEN ZWISCHENSPEICHERN
+
+const infoCache = new Map();
+
+const infoKey = "kuehlschrank_produktinfos_v22";
+
+try {
+
+    const alt = JSON.parse(
+        localStorage.getItem(infoKey) || "[]"
+    );
+
+    if (Array.isArray(alt)) {
+
+        for (const [code, daten] of alt.slice(-250)) {
+
+            if (daten && daten.bis > Date.now()) {
+                infoCache.set(code, daten);
+            }
+        }
+    }
+
+} catch (fehler) {}
+
+function cacheSpeichern(code, daten) {
+
+    infoCache.delete(code);
+    infoCache.set(code, daten);
+
+    try {
+
+        localStorage.setItem(
+            infoKey,
+            JSON.stringify([...infoCache].slice(-250))
+        );
+
+    } catch (fehler) {}
+}
+
+function infoAusCache(code) {
+
+    const daten = infoCache.get(code);
+
+    return daten && daten.bis > Date.now()
+        ? daten
+        : null;
+}
+
+function gueltigerBarcode(code) {
+
+    return /^\d{8,14}$/.test(code || "");
+}
+
+
+// WARTESCHLANGE FÜR PRODUKTBILDER
+
+const infoWarteschlange = [];
+const infoOffen = new Map();
+
+let infoLaeuft = false;
+let letzteAbfrage = 0;
+let infoPauseBis = 0;
+
+function produktInfoLaden(code, prioritaet = false) {
+
+    if (!freigeschaltet || !gueltigerBarcode(code)) {
+
+        return Promise.resolve(null);
+    }
+
+    const cache = infoAusCache(code);
+
+    if (cache &&
+        !(prioritaet && cache.status === "fehler")) {
+
+        return Promise.resolve(cache);
+    }
+
+    if (infoOffen.get(code)?.sitzung === sitzung) {
+
+        const job = infoOffen.get(code);
+
+        const index = infoWarteschlange.indexOf(job);
+
+        if (prioritaet && index > 0) {
+
+            infoWarteschlange.splice(index, 1);
+            infoWarteschlange.unshift(job);
+        }
+
+        return job.promise;
+    }
+
+    let resolve;
+
+    const promise = new Promise(r => {
+        resolve = r;
+    });
+
+    const job = {
+        code,
+        promise,
+        resolve,
+        sitzung
+    };
+
+    infoOffen.set(code, job);
+
+    if (prioritaet) {
+
+        infoWarteschlange.unshift(job);
+
+    } else {
+
+        infoWarteschlange.push(job);
+    }
+
+    infoAbfragen();
+
+    return promise;
+}
+
+async function infoAbfragen() {
+
+    if (infoLaeuft) return;
+
+    infoLaeuft = true;
+
+    try {
+
+        while (infoWarteschlange.length) {
+
+            const pause = Math.max(
+                0,
+                letzteAbfrage + 1000 - Date.now(),
+                infoPauseBis - Date.now()
+            );
+
+            if (pause) {
+
+                await new Promise(
+                    r => setTimeout(r, pause)
+                );
+            }
+
+            const job = infoWarteschlange.shift();
+
+            let daten = null;
+
+            if (freigeschaltet &&
+                job.sitzung === sitzung) {
+
+                letzteAbfrage = Date.now();
+
+                daten = await infoAbrufen(job.code);
+
+                if (job.sitzung === sitzung &&
+                    freigeschaltet) {
+
+                    cacheSpeichern(job.code, daten);
+                }
+            }
+
+            if (infoOffen.get(job.code) === job) {
+
+                infoOffen.delete(job.code);
+            }
+
+            job.resolve(daten);
+
+            if (freigeschaltet &&
+                job.sitzung === sitzung) {
+
+                bestandAnzeigen();
+                formularVorschau();
+            }
+        }
+
+    } finally {
+
+        infoLaeuft = false;
+    }
+}
+
+
+// OPEN FOOD FACTS ABFRAGEN
+
+async function infoAbrufen(code) {
+
+    const controller = new AbortController();
+
+    const timer = setTimeout(
+        () => controller.abort(), 9000
+    );
+
+    const jetzt = Date.now();
+
+    try {
+
+        const url =
+            "https://world.openfoodfacts.org/api/v2/product/"
+            + encodeURIComponent(code)
+            + "?fields=product_name,product_name_de,categories_tags,image_front_small_url,image_small_url";
+
+        const antwort = await fetch(url, {
+            signal: controller.signal,
+            credentials: "omit"
+        });
+
+        if (antwort.status === 429) {
+
+            infoPauseBis = Date.now() + 60000;
+        }
+
+        if (antwort.status === 404) {
+
+            return {
+                status: "unbekannt",
+                bis: jetzt + 86400000
+            };
+        }
+
+        if (!antwort.ok) {
+
+            throw new Error(
+                "Produktsuche nicht verfügbar"
+            );
+        }
+
+        const daten = await antwort.json();
+
+        if (daten.status !== 1 || !daten.product) {
+
+            return {
+                status: "unbekannt",
+                bis: jetzt + 86400000
+            };
+        }
+
+        const p = daten.product;
+
+        return {
+
+            status: "ok",
+
+            name: p.product_name_de ||
+                p.product_name || "",
+
+            bild: sichereBildUrl(
+                p.image_front_small_url
+            ) || sichereBildUrl(
+                p.image_small_url
+            ),
+
+            tags: Array.isArray(p.categories_tags)
+                ? p.categories_tags
+                : [],
+
+            bis: jetzt + 7 * 86400000
+        };
+
+    } catch (fehler) {
+
+        return {
+            status: "fehler",
+            bis: jetzt + 300000
+        };
+
+    } finally {
+
+        clearTimeout(timer);
+    }
+}
+
+
+// PRODUKTBILD ODER ERSATZ-ICON ERSTELLEN
+
+function bildErstellen(name, barcode, kat, daten) {
+
+    const bild = sichereBildUrl(daten?.bild);
+
+    const element = document.createElement(
+        bild && gueltigerBarcode(barcode)
+            ? "a"
+            : "div"
+    );
+
+    element.className = "produktbild";
+
+    element.textContent = kat.icon;
+
+    if (bild && gueltigerBarcode(barcode)) {
+
+        element.href =
+            "https://world.openfoodfacts.org/product/"
+            + encodeURIComponent(barcode);
+
+        element.target = "_blank";
+        element.rel = "noopener noreferrer";
+
+        element.title =
+            "Produktbild: Open Food Facts";
+
+        element.setAttribute(
+            "aria-label",
+            name + " bei Open Food Facts"
+        );
+
+        const img = document.createElement("img");
+
+        img.alt = "Produktfoto: " + name;
+        img.loading = "lazy";
+        img.decoding = "async";
+        img.referrerPolicy = "no-referrer";
+
+        img.onerror = () => {
+
+            element.textContent = kat.icon;
+        };
+
+        img.src = bild;
+
+        element.replaceChildren(img);
+    }
+
+    return element;
+}
+
+
+// PRODUKTVORSCHAU
+
+function formularVorschau() {
+
+    const vorschau = $("produktVorschau");
+
+    const name = $("name").value.trim();
+    const barcode = $("barcode").value.trim();
+
+    vorschau.replaceChildren();
+
+    vorschau.hidden = !freigeschaltet || !name;
+
+    if (vorschau.hidden) return;
+
+    const daten = infoAusCache(barcode);
+
+    const kat = kategorieFinden(name, daten);
+
+    const info = document.createElement("div");
+
+    info.className = "artikel-info";
+
+    const titel = document.createElement("strong");
+
+    titel.textContent = name;
+
+    const text = document.createElement("small");
+
+    text.textContent = kat.icon + " " + kat.titel;
+
+    info.append(titel, text);
+
+    vorschau.append(
+        bildErstellen(name, barcode, kat, daten),
+        info
+    );
+}
+
+$("name").addEventListener(
+    "input", formularVorschau
+);
+
+$("barcode").addEventListener(
+    "input", formularVorschau
+);
+
+$("bestandSuche").addEventListener(
+    "input", bestandAnzeigen
+);
+
+$("kategorieFilter").addEventListener(
+    "change", bestandAnzeigen
+);
+
+
+// BESTAND MIT KATEGORIEN ANZEIGEN
 
 function bestandAnzeigen() {
 
@@ -658,11 +1231,64 @@ function bestandAnzeigen() {
 
     bestand.replaceChildren();
 
+    if (!freigeschaltet) return;
+
+    const suche = $("bestandSuche").value
+        .trim()
+        .toLocaleLowerCase("de");
+
+    const filter = $("kategorieFilter").value;
+
     const liste = produkte.filter(
-        produkt => produkt.menge > 0
+        p => p.menge > 0
     );
 
-    if (liste.length === 0) {
+    const gruppen = new Map();
+
+    let angezeigt = 0;
+
+    for (const produkt of liste) {
+
+        const barcode = produkt.barcode || "";
+
+        const daten = infoAusCache(barcode);
+
+        if (!daten &&
+            infoOffen.get(barcode)?.sitzung !== sitzung &&
+            gueltigerBarcode(barcode)) {
+
+            produktInfoLaden(barcode);
+        }
+
+        const kat = kategorieFinden(
+            produkt.name, daten
+        );
+
+        if (filter && kat.id !== filter) continue;
+
+        if (suche &&
+            !produkt.name.toLocaleLowerCase("de")
+                .includes(suche) &&
+            !barcode.includes(suche)) continue;
+
+        angezeigt++;
+
+        if (!gruppen.has(kat.id)) {
+
+            gruppen.set(kat.id, []);
+        }
+
+        gruppen.get(kat.id).push({
+            produkt,
+            daten,
+            kat
+        });
+    }
+
+    $("bestandAnzahl").textContent =
+        angezeigt + " von " + liste.length + " Artikeln";
+
+    if (!liste.length) {
 
         bestand.textContent =
             "Dein Kühlschrank ist leer.";
@@ -670,87 +1296,173 @@ function bestandAnzeigen() {
         return;
     }
 
-    for (const produkt of liste) {
+    if (!angezeigt) {
 
-        for (const [key, menge] of Object.entries(
-            produkt.chargen || {}
-        )) {
+        bestand.textContent =
+            "Keine passenden Artikel gefunden.";
 
-            if (menge <= 0) continue;
+        return;
+    }
 
-            const mhd = key === "ohne" ? "" : key;
+    for (const kat of kategorien) {
 
-            const artikel = {
-                name: produkt.name,
-                einheit: produkt.einheit,
-                barcode: produkt.barcode || "",
-                menge: menge,
-                mhd: mhd
-            };
+        const gruppe = gruppen.get(kat.id);
 
-            const zeile = document.createElement("div");
+        if (!gruppe) continue;
 
-            zeile.className = "artikel";
+        const titel = document.createElement("h3");
 
-            // MHD-Warnungen
+        titel.className = "kategorie-titel";
 
-            if (mhd) {
+        titel.textContent = kat.icon + " " + kat.titel;
 
-                const heute = new Date();
-                heute.setHours(0, 0, 0, 0);
+        bestand.appendChild(titel);
 
-                const ablauf = new Date(mhd + "T00:00:00");
+        gruppe.sort(
+            (a, b) => a.produkt.name.localeCompare(
+                b.produkt.name, "de"
+            )
+        );
 
-                const bald = new Date(heute);
-                bald.setDate(bald.getDate() + 3);
+        for (const { produkt, daten } of gruppe) {
 
-                if (ablauf < heute) {
+            const chargen = Object.entries(
+                produkt.chargen || {}
+            ).sort(
+                (a, b) => (a[0] === "ohne" ? "9999" : a[0])
+                    .localeCompare(
+                        b[0] === "ohne" ? "9999" : b[0]
+                    )
+            );
 
-                    zeile.classList.add("abgelaufen");
+            for (const [key, menge] of chargen) {
 
-                } else if (ablauf <= bald) {
+                if (menge <= 0) continue;
 
-                    zeile.classList.add("warnung");
+                const mhd = key === "ohne" ? "" : key;
+
+                const artikel = {
+                    name: produkt.name,
+                    einheit: produkt.einheit,
+                    barcode: produkt.barcode || "",
+                    menge,
+                    mhd
+                };
+
+                const zeile = document.createElement("div");
+
+                zeile.className = "artikel";
+
+                // MHD-Warnungen
+
+                if (mhd) {
+
+                    const heute = new Date();
+
+                    heute.setHours(0, 0, 0, 0);
+
+                    const ablauf = new Date(
+                        mhd + "T00:00:00"
+                    );
+
+                    const bald = new Date(heute);
+
+                    bald.setDate(bald.getDate() + 3);
+
+                    if (ablauf < heute) {
+
+                        zeile.classList.add("abgelaufen");
+
+                    } else if (ablauf <= bald) {
+
+                        zeile.classList.add("warnung");
+                    }
                 }
+
+                const info = document.createElement("div");
+
+                info.className = "artikel-info";
+
+                const name =
+                    document.createElement("strong");
+
+                name.textContent = artikel.name;
+
+                const details =
+                    document.createElement("small");
+
+                details.textContent =
+                    mengeFormatieren(menge)
+                    + " " + artikel.einheit
+                    + (mhd
+                        ? " | MHD: " + datumFormatieren(mhd)
+                        : "");
+
+                info.append(name, details);
+
+                // ENTNAHME
+
+                const minus =
+                    document.createElement("button");
+
+                minus.textContent = "−";
+
+                minus.setAttribute(
+                    "aria-label",
+                    artikel.name + " entnehmen"
+                );
+
+                minus.disabled =
+                    !istOnline() || beschaeftigt;
+
+                minus.onclick = () => buchen({
+
+                    ...artikel,
+
+                    menge: Math.min(1, menge),
+
+                    typ: "Entnahme"
+
+                }, mhd);
+
+                // ZUGANG
+
+                const plus =
+                    document.createElement("button");
+
+                plus.textContent = "+";
+
+                plus.setAttribute(
+                    "aria-label",
+                    artikel.name + " hinzufügen"
+                );
+
+                plus.disabled =
+                    !istOnline() || beschaeftigt;
+
+                plus.onclick = () => buchen({
+
+                    ...artikel,
+
+                    menge: 1,
+
+                    typ: "Zugang"
+                });
+
+                zeile.append(
+                    bildErstellen(
+                        artikel.name,
+                        artikel.barcode,
+                        kat,
+                        daten
+                    ),
+                    info,
+                    minus,
+                    plus
+                );
+
+                bestand.appendChild(zeile);
             }
-
-            const info = document.createElement("span");
-
-            info.textContent =
-                artikel.name + " – "
-                + mengeFormatieren(menge)
-                + " " + artikel.einheit
-                + (mhd
-                    ? " | MHD: " + datumFormatieren(mhd)
-                    : "");
-
-            const minus = document.createElement("button");
-
-            minus.textContent = "−";
-
-            minus.disabled = !istOnline() || beschaeftigt;
-
-            minus.onclick = () => buchen({
-                ...artikel,
-                menge: Math.min(1, menge),
-                typ: "Entnahme"
-            }, mhd);
-
-            const plus = document.createElement("button");
-
-            plus.textContent = "+";
-
-            plus.disabled = !istOnline() || beschaeftigt;
-
-            plus.onclick = () => buchen({
-                ...artikel,
-                menge: 1,
-                typ: "Zugang"
-            });
-
-            zeile.append(info, minus, plus);
-
-            bestand.appendChild(zeile);
         }
     }
 }
@@ -776,21 +1488,34 @@ async function produktSuchen() {
         return;
     }
 
-    // Bereits bekannte Produkte in der Cloud suchen
+    // Bekannte Produkte zuerst in Firebase suchen
 
     const bekannt = produkte.find(
-        produkt => produkt.barcode === barcode
+        p => p.barcode === barcode
     ) || journal.find(
-        eintrag => eintrag.barcode === barcode
+        e => e.barcode === barcode
     );
 
     if (bekannt) {
 
         $("name").value = bekannt.name;
+
         $("einheit").value = bekannt.einheit;
 
         $("suchStatus").textContent =
             "✅ Bekanntes Produkt gefunden.";
+
+        formularVorschau();
+
+        produktInfoLaden(barcode, true);
+
+        return;
+    }
+
+    if (!gueltigerBarcode(barcode)) {
+
+        $("suchStatus").textContent =
+            "Barcode unbekannt. Bitte Artikelnamen eingeben.";
 
         return;
     }
@@ -798,71 +1523,54 @@ async function produktSuchen() {
     $("suchStatus").textContent =
         "Produkt wird gesucht ...";
 
-    try {
+    const daten = await produktInfoLaden(
+        barcode, true
+    );
 
-        const antwort = await fetch(
-            "https://world.openfoodfacts.org/api/v2/product/"
-            + encodeURIComponent(barcode)
-            + "?fields=product_name,brands"
-        );
+    if (aktuelleSitzung !== sitzung ||
+        !freigeschaltet ||
+        $("barcode").value.trim() !== barcode) return;
 
-        if (aktuelleSitzung !== sitzung ||
-            $("barcode").value.trim() !== barcode) return;
+    if (daten?.status === "ok" && daten.name) {
 
-        if (antwort.status === 404) {
+        $("name").value = daten.name;
 
-            $("suchStatus").textContent =
-                "Produkt unbekannt. Bitte Namen eingeben.";
+        $("suchStatus").textContent =
+            "✅ Gefunden: " + daten.name;
 
-            return;
-        }
-
-        if (!antwort.ok) {
-
-            throw new Error("Produktsuche fehlgeschlagen.");
-        }
-
-        const daten = await antwort.json();
-
-        if (aktuelleSitzung !== sitzung ||
-            $("barcode").value.trim() !== barcode) return;
-
-        if (daten.status === 1 &&
-            daten.product?.product_name) {
-
-            $("name").value = daten.product.product_name;
-
-            $("suchStatus").textContent =
-                "✅ Gefunden: " + daten.product.product_name;
-
-        } else {
-
-            $("suchStatus").textContent =
-                "Produkt unbekannt. Bitte Namen eingeben.";
-        }
-
-    } catch (fehler) {
-
-        if (aktuelleSitzung !== sitzung ||
-            $("barcode").value.trim() !== barcode) return;
+    } else if (daten?.status === "fehler") {
 
         $("suchStatus").textContent =
             "Online-Produktsuche nicht verfügbar.";
+
+    } else {
+
+        $("suchStatus").textContent =
+            "Produkt unbekannt. Bitte Namen eingeben.";
     }
+
+    formularVorschau();
 }
 
 
-// BARCODE-SCANNER – VERSION 2.1
+// BARCODE-SCANNER
 
-$("scannerStart").addEventListener("click", scannerStarten);
+$("scannerStart").addEventListener(
+    "click", scannerStarten
+);
 
-$("scannerStop").addEventListener("click", () => scannerStoppen());
+$("scannerStop").addEventListener(
+    "click", () => scannerStoppen()
+);
 
-$("scannerLicht").addEventListener("click", scannerLichtSchalten);
+$("scannerLicht").addEventListener(
+    "click", scannerLichtSchalten
+);
 
 $("barcodeFoto").addEventListener("click", () => {
 
     if (!scannerVorgang && freigeschaltet) {
+
         $("fotoKamera").click();
     }
 });
@@ -870,6 +1578,7 @@ $("barcodeFoto").addEventListener("click", () => {
 $("barcodeBild").addEventListener("click", () => {
 
     if (!scannerVorgang && freigeschaltet) {
+
         $("fotoDatei").click();
     }
 });
@@ -893,9 +1602,13 @@ function scanMeldung(text) {
 
 function scannerVerfuegbar() {
 
-    if (!freigeschaltet || scannerVorgang) return false;
+    if (!freigeschaltet || scannerVorgang) {
 
-    if (!window.Html5Qrcode || !window.Html5QrcodeSupportedFormats) {
+        return false;
+    }
+
+    if (!window.Html5Qrcode ||
+        !window.Html5QrcodeSupportedFormats) {
 
         scanMeldung(
             "Scanner-Bibliothek nicht geladen. "
@@ -912,41 +1625,55 @@ function scannerOberflaeche() {
 
     const vorgang = scannerVorgang;
 
-    for (const id of ["scannerStart", "barcodeFoto", "barcodeBild"]) {
+    for (const id of [
+        "scannerStart",
+        "barcodeFoto",
+        "barcodeBild"
+    ]) {
 
         $(id).disabled = !!vorgang;
     }
 
     $("scannerBedienung").hidden = !vorgang;
+
     $("reader").hidden = !vorgang;
 
-    $("scannerTipp").hidden = !vorgang ||
-        vorgang.art !== "kamera" || vorgang.beendet;
+    $("scannerTipp").hidden =
+        !vorgang ||
+        vorgang.art !== "kamera" ||
+        vorgang.beendet;
 
-    $("scannerStop").disabled = !!vorgang?.beendet;
+    $("scannerStop").disabled =
+        !!vorgang?.beendet;
 
-    $("scannerStop").textContent = vorgang?.art === "foto"
-        ? "Foto-Scan abbrechen"
-        : "Scanner schließen";
+    $("scannerStop").textContent =
+        vorgang?.art === "foto"
+            ? "Foto-Scan abbrechen"
+            : "Scanner schließen";
 
     $("scannerLicht").hidden =
-        !vorgang || !vorgang.lichtMoeglich || vorgang.beendet;
+        !vorgang ||
+        !vorgang.lichtMoeglich ||
+        vorgang.beendet;
 
-    $("scannerLicht").disabled = !!vorgang?.lichtBeschaeftigt;
+    $("scannerLicht").disabled =
+        !!vorgang?.lichtBeschaeftigt;
 
     $("scannerLicht").setAttribute(
         "aria-pressed",
         String(!!vorgang?.lichtAn)
     );
 
-    $("scannerLicht").textContent = vorgang?.lichtAn
-        ? "🔦 Licht ausschalten"
-        : "🔦 Licht einschalten";
+    $("scannerLicht").textContent =
+        vorgang?.lichtAn
+            ? "🔦 Licht ausschalten"
+            : "🔦 Licht einschalten";
 }
 
 function scannerAnlegen(art) {
 
-    const formate = window.Html5QrcodeSupportedFormats;
+    const formate =
+        window.Html5QrcodeSupportedFormats;
 
     const vorgang = {
 
@@ -996,9 +1723,6 @@ function scannerGueltig(vorgang) {
         vorgang.sitzung === sitzung;
 }
 
-
-// Dynamischer horizontaler Scanrahmen
-
 function scanRahmen(breite, hoehe) {
 
     return {
@@ -1040,48 +1764,52 @@ async function scannerStarten() {
 
         scanMeldung("Kamera wird gestartet ...");
 
-        vorgang.bereit = Promise.resolve().then(async () => {
+        vorgang.bereit =
+            Promise.resolve().then(async () => {
 
-            if (!scannerGueltig(vorgang)) return;
+                if (!scannerGueltig(vorgang)) return;
 
-            await vorgang.instanz.start(
+                await vorgang.instanz.start(
 
-                { facingMode: "environment" },
+                    { facingMode: "environment" },
 
-                {
-                    fps: 15,
+                    {
+                        fps: 15,
 
-                    qrbox: scanRahmen,
+                        qrbox: scanRahmen,
 
-                    videoConstraints: {
-                        facingMode: { ideal: "environment" },
-                        width: { ideal: 1280 },
-                        height: { ideal: 720 }
-                    }
-                },
+                        videoConstraints: {
+                            facingMode: {
+                                ideal: "environment"
+                            },
+                            width: { ideal: 1280 },
+                            height: { ideal: 720 }
+                        }
+                    },
 
-                barcode => {
+                    barcode => {
+                        barcodeUebernehmen(vorgang, barcode);
+                    },
 
-                    barcodeUebernehmen(vorgang, barcode);
-                },
+                    () => {}
 
-                () => {}
+                );
 
-            );
-
-            vorgang.kameraLaeuft = true;
-        });
+                vorgang.kameraLaeuft = true;
+            });
 
         await vorgang.bereit;
 
-        if (!scannerGueltig(vorgang) || vorgang.erkannt) return;
+        if (!scannerGueltig(vorgang) ||
+            vorgang.erkannt) return;
 
         try {
 
             const caps =
                 vorgang.instanz.getRunningTrackCapabilities();
 
-            vorgang.lichtMoeglich = caps.torch === true ||
+            vorgang.lichtMoeglich =
+                caps.torch === true ||
                 (Array.isArray(caps.torch) &&
                     caps.torch.includes(true));
 
@@ -1153,6 +1881,7 @@ async function scannerLichtSchalten() {
                 vorgang.instanz.getRunningTrackSettings();
 
             if (typeof settings.torch === "boolean") {
+
                 wirklichAn = settings.torch;
             }
 
@@ -1186,7 +1915,10 @@ async function scannerLichtSchalten() {
 
         vorgang.lichtBeschaeftigt = false;
 
-        if (scannerGueltig(vorgang)) scannerOberflaeche();
+        if (scannerGueltig(vorgang)) {
+
+            scannerOberflaeche();
+        }
     }
 }
 
@@ -1210,7 +1942,9 @@ async function scannerStoppen(zeigeMeldung = true) {
             vorgang.aufraeumen = (async () => {
 
                 try {
+
                     await vorgang.bereit;
+
                 } catch (fehler) {}
 
                 const tracks = Array.from(
@@ -1222,19 +1956,25 @@ async function scannerStoppen(zeigeMeldung = true) {
                 if (vorgang.kameraLaeuft) {
 
                     try {
+
                         await vorgang.instanz.stop();
+
                     } catch (fehler) {}
                 }
 
                 for (const track of tracks) {
 
                     try {
+
                         track.stop();
+
                     } catch (fehler) {}
                 }
 
                 try {
+
                     vorgang.instanz.clear();
+
                 } catch (fehler) {}
 
                 if (scannerVorgang === vorgang) {
@@ -1275,7 +2015,8 @@ async function scannerStoppen(zeigeMeldung = true) {
 
 async function barcodeUebernehmen(vorgang, wert) {
 
-    if (!scannerGueltig(vorgang) || vorgang.erkannt) return;
+    if (!scannerGueltig(vorgang) ||
+        vorgang.erkannt) return;
 
     const barcode = String(wert || "").trim();
 
@@ -1291,18 +2032,21 @@ async function barcodeUebernehmen(vorgang, wert) {
         vorgang.nummer !== scannerNummer) return;
 
     if ($("barcode").value.trim() !== barcode) {
+
         $("name").value = "";
     }
 
     $("barcode").value = barcode;
 
-    scanMeldung("✅ Barcode erkannt: " + barcode);
+    scanMeldung(
+        "✅ Barcode erkannt: " + barcode
+    );
 
     await produktSuchen();
 }
 
 
-// BARCODE AUS EINEM FOTO ERKENNEN
+// BARCODE AUS FOTO ERKENNEN
 
 async function barcodeAusFoto(datei) {
 
@@ -1318,37 +2062,35 @@ async function barcodeAusFoto(datei) {
             "Foto wird nach einem Barcode durchsucht ..."
         );
 
-        vorgang.bereit = Promise.resolve().then(async () => {
-
-            if (!scannerGueltig(vorgang)) return "";
-
-            try {
-
-                // Originalfoto untersuchen
-
-                return await vorgang.instanz.scanFile(
-                    datei, false
-                );
-
-            } catch (fehler) {
+        vorgang.bereit =
+            Promise.resolve().then(async () => {
 
                 if (!scannerGueltig(vorgang)) return "";
 
-                // Zweiter Versuch mit Bildausschnitt
+                try {
 
-                scanMeldung(
-                    "Zweiter Versuch mit Bildausschnitt ..."
-                );
+                    return await vorgang.instanz.scanFile(
+                        datei, false
+                    );
 
-                const ausschnitt = await fotoAusschnitt(datei);
+                } catch (fehler) {
 
-                if (!scannerGueltig(vorgang)) return "";
+                    if (!scannerGueltig(vorgang)) return "";
 
-                return vorgang.instanz.scanFile(
-                    ausschnitt, false
-                );
-            }
-        });
+                    scanMeldung(
+                        "Zweiter Versuch mit Bildausschnitt ..."
+                    );
+
+                    const ausschnitt =
+                        await fotoAusschnitt(datei);
+
+                    if (!scannerGueltig(vorgang)) return "";
+
+                    return vorgang.instanz.scanFile(
+                        ausschnitt, false
+                    );
+                }
+            });
 
         const barcode = await vorgang.bereit;
 
@@ -1492,7 +2234,7 @@ async function fotoAusschnitt(datei) {
 }
 
 
-// KAMERA BEIM VERLASSEN DER SEITE FREIGEBEN
+// KAMERA BEIM VERLASSEN FREIGEBEN
 
 window.addEventListener("pagehide", () => {
 
@@ -1508,7 +2250,7 @@ window.addEventListener("pagehide", () => {
 });
 
 
-// GEMEINSAMES BUCHUNGSJOURNAL
+// BUCHUNGSJOURNAL
 
 function journalAnzeigen() {
 
@@ -1516,9 +2258,11 @@ function journalAnzeigen() {
 
     tabelle.replaceChildren();
 
-    $("journalAnzahl").textContent = journal.length;
+    $("journalAnzahl").textContent =
+        journal.length;
 
-    $("csvExport").disabled = journal.length === 0;
+    $("csvExport").disabled =
+        journal.length === 0;
 
     if (journal.length === 0) {
 
@@ -1528,7 +2272,8 @@ function journalAnzeigen() {
 
         zelle.colSpan = 6;
 
-        zelle.textContent = "Noch keine Buchungen vorhanden.";
+        zelle.textContent =
+            "Noch keine Buchungen vorhanden.";
 
         zeile.appendChild(zelle);
 
@@ -1553,7 +2298,8 @@ function journalAnzeigen() {
 
         werte.forEach((wert, index) => {
 
-            const zelle = document.createElement("td");
+            const zelle =
+                document.createElement("td");
 
             zelle.textContent = wert;
 
@@ -1649,7 +2395,9 @@ function csvExportieren(daten, dateiname) {
 
     link.remove();
 
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(
+        () => URL.revokeObjectURL(url), 1000
+    );
 }
 
 
@@ -1673,7 +2421,8 @@ try {
     console.error(fehler);
 }
 
-$("lokaleSicherung").hidden = lokaleDaten.length === 0;
+$("lokaleSicherung").hidden =
+    lokaleDaten.length === 0;
 
 $("lokaleSicherung").addEventListener("click", () => {
 

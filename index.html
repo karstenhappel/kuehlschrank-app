@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="de">
 <head>
@@ -7,11 +6,11 @@
 
     <title>Kühlschrank-Inventur</title>
 
-    <link rel="stylesheet" href="style.css?v=2.0">
+    <link rel="stylesheet" href="style.css?v=2.1">
 
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 
-    <script type="module" src="script.js?v=2.0"></script>
+    <script type="module" src="script.js?v=2.1"></script>
 </head>
 <body>
 
@@ -74,21 +73,67 @@
 
             <form id="buchung">
 
-                <button type="button" id="scannerStart">
-                    📷 Barcode scannen
-                </button>
+                <div class="scanner-bereich">
 
-                <button type="button" id="scannerStop" hidden>
-                    Scanner schließen
-                </button>
+                    <button type="button" id="scannerStart">
+                        📷 Barcode live scannen
+                    </button>
 
-                <div id="reader" hidden></div>
+                    <div class="scanner-foto-aktionen">
+
+                        <button type="button" id="barcodeFoto">
+                            📸 Barcode fotografieren
+                        </button>
+
+                        <button type="button" id="barcodeBild">
+                            🖼️ Foto auswählen
+                        </button>
+
+                    </div>
+
+                    <input type="file" id="fotoKamera"
+                           accept="image/*"
+                           capture="environment" hidden>
+
+                    <input type="file" id="fotoDatei"
+                           accept="image/*" hidden>
+
+                    <div id="scannerBedienung" hidden>
+
+                        <div id="reader"></div>
+
+                        <div id="scannerTipp" hidden>
+                            Barcode waagerecht in den Rahmen halten.
+                            Bei Unschärfe etwas Abstand nehmen.
+                        </div>
+
+                        <div class="scanner-steuerung">
+
+                            <button type="button" id="scannerLicht"
+                                    aria-pressed="false" hidden>
+                                🔦 Licht einschalten
+                            </button>
+
+                            <button type="button" id="scannerStop">
+                                Scanner schließen
+                            </button>
+
+                        </div>
+
+                    </div>
+
+                    <p id="scanStatus" role="status"></p>
+
+                </div>
 
                 <label for="name">Artikelname</label>
                 <input id="name" type="text" required>
 
                 <label for="barcode">Barcode</label>
-                <input id="barcode" type="text" inputmode="numeric">
+                <input id="barcode" type="text"
+                       inputmode="numeric"
+                       autocomplete="off"
+                       placeholder="Barcode-Nummer eingeben">
 
                 <button type="button" id="produktSuche">
                     🔍 Produkt suchen
@@ -101,6 +146,7 @@
                        step="any" value="1" required>
 
                 <label for="einheit">Einheit</label>
+
                 <select id="einheit">
                     <option>Stk</option>
                     <option>g</option>
@@ -121,6 +167,7 @@
                 </button>
 
             </form>
+
         </section>
 
         <section>
@@ -131,6 +178,7 @@
         <section>
 
             <details>
+
                 <summary>
                     📋 Buchungsjournal
                     (<span id="journalAnzahl">0</span>)
@@ -145,7 +193,9 @@
                 </button>
 
                 <div class="journal-scroll">
+
                     <table>
+
                         <thead>
                             <tr>
                                 <th>Zeitpunkt</th>
@@ -158,7 +208,9 @@
                         </thead>
 
                         <tbody id="journalTabelle"></tbody>
+
                     </table>
+
                 </div>
 
             </details>

@@ -1,4 +1,3 @@
-
 // FIREBASE IMPORTIEREN
 
 import {
@@ -46,8 +45,8 @@ let produkte = [];
 let journal = [];
 
 let modus = "Zugang";
-let scanner = null;
-let barcodeErkannt = false;
+let scannerVorgang = null;
+let scannerNummer = 0;
 
 let freigeschaltet = false;
 let produkteOnline = false;
@@ -95,8 +94,11 @@ $("loginForm").addEventListener("submit", async event => {
 $("abmelden").addEventListener("click", async () => {
 
     try {
+
         await signOut(auth);
+
     } catch (fehler) {
+
         $("syncStatus").textContent =
             "Abmeldung fehlgeschlagen.";
     }
@@ -568,7 +570,7 @@ async function buchen(artikel, zielMhd = null) {
                 aktualisiert: serverTimestamp()
             });
 
-            // Buchungsjournal gleichzeitig aktualisieren
+            // Buchungsjournal aktualisieren
 
             for (const teil of teile) {
 
@@ -612,6 +614,7 @@ async function buchen(artikel, zielMhd = null) {
     } finally {
 
         if (aktuelleSitzung === sitzung) {
+
             beschaeftigt = false;
             aktualisieren();
         }
@@ -702,8 +705,11 @@ function bestandAnzeigen() {
                 bald.setDate(bald.getDate() + 3);
 
                 if (ablauf < heute) {
+
                     zeile.classList.add("abgelaufen");
+
                 } else if (ablauf <= bald) {
+
                     zeile.classList.add("warnung");
                 }
             }
@@ -812,6 +818,7 @@ async function produktSuchen() {
         }
 
         if (!antwort.ok) {
+
             throw new Error("Produktsuche fehlgeschlagen.");
         }
 
@@ -836,7 +843,8 @@ async function produktSuchen() {
 
     } catch (fehler) {
 
-        if (aktuelleSitzung !== sitzung) return;
+        if (aktuelleSitzung !== sitzung ||
+            $("barcode").value.trim() !== barcode) return;
 
         $("suchStatus").textContent =
             "Online-Produktsuche nicht verfügbar.";
@@ -844,41 +852,111 @@ async function produktSuchen() {
 }
 
 
-// BARCODE-SCANNER
+// BARCODE-SCANNER – VERSION 2.1
 
-$("scannerStart").addEventListener(
-    "click", scannerStarten
-);
+$("scannerStart").addEventListener("click", scannerStarten);
 
-$("scannerStop").addEventListener(
-    "click", () => scannerStoppen()
-);
+$("scannerStop").addEventListener("click", () => scannerStoppen());
 
-async function scannerStarten() {
+$("scannerLicht").addEventListener("click", scannerLichtSchalten);
 
-    if (scanner || !freigeschaltet) return;
+$("barcodeFoto").addEventListener("click", () => {
 
-    if (typeof window.Html5Qrcode === "undefined") {
+    if (!scannerVorgang && freigeschaltet) {
+        $("fotoKamera").click();
+    }
+});
 
-        $("suchStatus").textContent =
-            "Scanner konnte nicht geladen werden.";
+$("barcodeBild").addEventListener("click", () => {
 
-        return;
+    if (!scannerVorgang && freigeschaltet) {
+        $("fotoDatei").click();
+    }
+});
+
+for (const id of ["fotoKamera", "fotoDatei"]) {
+
+    $(id).addEventListener("change", event => {
+
+        const datei = event.target.files?.[0];
+
+        event.target.value = "";
+
+        if (datei) barcodeAusFoto(datei);
+    });
+}
+
+function scanMeldung(text) {
+
+    $("scanStatus").textContent = text;
+}
+
+function scannerVerfuegbar() {
+
+    if (!freigeschaltet || scannerVorgang) return false;
+
+    if (!window.Html5Qrcode || !window.Html5QrcodeSupportedFormats) {
+
+        scanMeldung(
+            "Scanner-Bibliothek nicht geladen. "
+            + "Bitte Seite neu laden oder Barcode eingeben."
+        );
+
+        return false;
     }
 
-    barcodeErkannt = false;
+    return true;
+}
 
-    $("reader").hidden = false;
-    $("scannerStart").disabled = true;
+function scannerOberflaeche() {
 
-    $("suchStatus").textContent =
-        "Kamera wird gestartet ...";
+    const vorgang = scannerVorgang;
 
-    try {
+    for (const id of ["scannerStart", "barcodeFoto", "barcodeBild"]) {
 
-        const formate = window.Html5QrcodeSupportedFormats;
+        $(id).disabled = !!vorgang;
+    }
 
-        scanner = new window.Html5Qrcode("reader", {
+    $("scannerBedienung").hidden = !vorgang;
+    $("reader").hidden = !vorgang;
+
+    $("scannerTipp").hidden = !vorgang ||
+        vorgang.art !== "kamera" || vorgang.beendet;
+
+    $("scannerStop").disabled = !!vorgang?.beendet;
+
+    $("scannerStop").textContent = vorgang?.art === "foto"
+        ? "Foto-Scan abbrechen"
+        : "Scanner schließen";
+
+    $("scannerLicht").hidden =
+        !vorgang || !vorgang.lichtMoeglich || vorgang.beendet;
+
+    $("scannerLicht").disabled = !!vorgang?.lichtBeschaeftigt;
+
+    $("scannerLicht").setAttribute(
+        "aria-pressed",
+        String(!!vorgang?.lichtAn)
+    );
+
+    $("scannerLicht").textContent = vorgang?.lichtAn
+        ? "🔦 Licht ausschalten"
+        : "🔦 Licht einschalten";
+}
+
+function scannerAnlegen(art) {
+
+    const formate = window.Html5QrcodeSupportedFormats;
+
+    const vorgang = {
+
+        art,
+
+        nummer: ++scannerNummer,
+
+        sitzung,
+
+        instanz: new window.Html5Qrcode("reader", {
 
             formatsToSupport: [
                 formate.EAN_13,
@@ -886,91 +964,548 @@ async function scannerStarten() {
                 formate.UPC_A,
                 formate.UPC_E,
                 formate.CODE_128
-            ]
-        });
+            ],
 
-        const aktuellerScanner = scanner;
+            useBarCodeDetectorIfSupported: true,
+            verbose: false
+        }),
 
-        await aktuellerScanner.start(
+        beendet: false,
+        erkannt: false,
+        kameraLaeuft: false,
+        lichtMoeglich: false,
+        lichtAn: false,
+        lichtBeschaeftigt: false,
+        bereit: null,
+        aufraeumen: null
 
-            { facingMode: "environment" },
-            { fps: 10 },
+    };
 
-            async barcode => {
+    scannerVorgang = vorgang;
 
-                if (barcodeErkannt || !freigeschaltet ||
-                    scanner !== aktuellerScanner) return;
+    scannerOberflaeche();
 
-                barcodeErkannt = true;
+    return vorgang;
+}
 
-                $("barcode").value = barcode;
+function scannerGueltig(vorgang) {
 
-                await scannerStoppen();
+    return scannerVorgang === vorgang &&
+        !vorgang.beendet &&
+        freigeschaltet &&
+        vorgang.sitzung === sitzung;
+}
 
-                if (freigeschaltet) {
-                    await produktSuchen();
-                }
-            },
 
-            () => {}
+// Dynamischer horizontaler Scanrahmen
+
+function scanRahmen(breite, hoehe) {
+
+    return {
+        width: Math.min(
+            breite,
+            Math.max(50, Math.floor(breite * 0.92))
+        ),
+
+        height: Math.min(
+            hoehe,
+            Math.max(50, Math.floor(hoehe * 0.50))
+        )
+    };
+}
+
+
+// LIVE-KAMERA STARTEN
+
+async function scannerStarten() {
+
+    if (!scannerVerfuegbar()) return;
+
+    if (!window.isSecureContext ||
+        !navigator.mediaDevices?.getUserMedia) {
+
+        scanMeldung(
+            "Live-Kamera benötigt HTTPS oder localhost. "
+            + "Bitte Foto-Scan oder Nummerneingabe verwenden."
         );
 
-        if (scanner === aktuellerScanner &&
-            !barcodeErkannt && freigeschaltet) {
+        return;
+    }
 
-            $("scannerStop").hidden = false;
+    let vorgang;
 
-            $("suchStatus").textContent =
-                "Barcode vor die Kamera halten.";
+    try {
+
+        vorgang = scannerAnlegen("kamera");
+
+        scanMeldung("Kamera wird gestartet ...");
+
+        vorgang.bereit = Promise.resolve().then(async () => {
+
+            if (!scannerGueltig(vorgang)) return;
+
+            await vorgang.instanz.start(
+
+                { facingMode: "environment" },
+
+                {
+                    fps: 15,
+
+                    qrbox: scanRahmen,
+
+                    videoConstraints: {
+                        facingMode: { ideal: "environment" },
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    }
+                },
+
+                barcode => {
+
+                    barcodeUebernehmen(vorgang, barcode);
+                },
+
+                () => {}
+
+            );
+
+            vorgang.kameraLaeuft = true;
+        });
+
+        await vorgang.bereit;
+
+        if (!scannerGueltig(vorgang) || vorgang.erkannt) return;
+
+        try {
+
+            const caps =
+                vorgang.instanz.getRunningTrackCapabilities();
+
+            vorgang.lichtMoeglich = caps.torch === true ||
+                (Array.isArray(caps.torch) &&
+                    caps.torch.includes(true));
+
+        } catch (fehler) {
+
+            vorgang.lichtMoeglich = false;
+        }
+
+        scannerOberflaeche();
+
+        scanMeldung("Barcode in den Rahmen halten.");
+
+    } catch (fehler) {
+
+        console.warn("Kamerastart:", fehler);
+
+        if (vorgang && !scannerGueltig(vorgang)) return;
+
+        const aktuelleSitzung = sitzung;
+        const nummer = scannerNummer;
+
+        await scannerStoppen(false);
+
+        if (aktuelleSitzung !== sitzung ||
+            nummer !== scannerNummer) return;
+
+        if (freigeschaltet) {
+
+            scanMeldung(
+                "Kamera konnte nicht gestartet werden. "
+                + "Bitte Kamerazugriff prüfen oder Barcode fotografieren."
+            );
+        }
+    }
+}
+
+
+// TASCHENLAMPE
+
+async function scannerLichtSchalten() {
+
+    const vorgang = scannerVorgang;
+
+    if (!vorgang ||
+        !scannerGueltig(vorgang) ||
+        !vorgang.kameraLaeuft ||
+        !vorgang.lichtMoeglich ||
+        vorgang.lichtBeschaeftigt) return;
+
+    const neuesLicht = !vorgang.lichtAn;
+
+    vorgang.lichtBeschaeftigt = true;
+
+    scannerOberflaeche();
+
+    try {
+
+        await vorgang.instanz.applyVideoConstraints({
+            advanced: [{ torch: neuesLicht }]
+        });
+
+        if (!scannerGueltig(vorgang)) return;
+
+        let wirklichAn = neuesLicht;
+
+        try {
+
+            const settings =
+                vorgang.instanz.getRunningTrackSettings();
+
+            if (typeof settings.torch === "boolean") {
+                wirklichAn = settings.torch;
+            }
+
+        } catch (fehler) {}
+
+        vorgang.lichtAn = wirklichAn;
+
+        if (wirklichAn !== neuesLicht) {
+
+            scanMeldung(
+                "Licht lässt sich auf diesem Gerät nicht umschalten."
+            );
 
         } else {
 
-            try {
-                await aktuellerScanner.stop();
-                aktuellerScanner.clear();
-            } catch (fehler) {
-                // Scanner wurde bereits geschlossen
-            }
+            scanMeldung("Barcode in den Rahmen halten.");
         }
 
     } catch (fehler) {
 
-        await scannerStoppen(false);
+        if (scannerGueltig(vorgang)) {
 
-        $("suchStatus").textContent =
-            "Kamera nicht verfügbar. Zugriff prüfen.";
+            scanMeldung(
+                "Taschenlampe wird von dieser Kamera nicht unterstützt."
+            );
+
+            vorgang.lichtMoeglich = false;
+        }
+
+    } finally {
+
+        vorgang.lichtBeschaeftigt = false;
+
+        if (scannerGueltig(vorgang)) scannerOberflaeche();
     }
 }
+
+
+// SCANNER SCHLIESSEN
 
 async function scannerStoppen(zeigeMeldung = true) {
 
-    barcodeErkannt = true;
+    const vorgang = scannerVorgang;
+    const aktuelleSitzung = sitzung;
+    const nummer = scannerNummer;
 
-    const alterScanner = scanner;
+    if (vorgang) {
 
-    scanner = null;
+        vorgang.beendet = true;
 
-    if (alterScanner) {
+        scannerOberflaeche();
 
-        try {
-            await alterScanner.stop();
-        } catch (fehler) {}
+        if (!vorgang.aufraeumen) {
 
-        try {
-            alterScanner.clear();
-        } catch (fehler) {}
+            vorgang.aufraeumen = (async () => {
+
+                try {
+                    await vorgang.bereit;
+                } catch (fehler) {}
+
+                const tracks = Array.from(
+                    $("reader").querySelectorAll("video")
+                ).flatMap(
+                    video => video.srcObject?.getTracks?.() || []
+                );
+
+                if (vorgang.kameraLaeuft) {
+
+                    try {
+                        await vorgang.instanz.stop();
+                    } catch (fehler) {}
+                }
+
+                for (const track of tracks) {
+
+                    try {
+                        track.stop();
+                    } catch (fehler) {}
+                }
+
+                try {
+                    vorgang.instanz.clear();
+                } catch (fehler) {}
+
+                if (scannerVorgang === vorgang) {
+
+                    $("reader").replaceChildren();
+
+                    scannerVorgang = null;
+
+                    scannerOberflaeche();
+                }
+
+            })();
+        }
+
+        await vorgang.aufraeumen;
+
+    } else {
+
+        scannerOberflaeche();
     }
 
-    $("reader").hidden = true;
-    $("scannerStop").hidden = true;
-    $("scannerStart").disabled = false;
+    if (aktuelleSitzung !== sitzung ||
+        nummer !== scannerNummer ||
+        scannerVorgang) return;
 
-    if (zeigeMeldung) {
+    if (zeigeMeldung && freigeschaltet) {
 
-        $("suchStatus").textContent =
-            "Scanner geschlossen.";
+        scanMeldung("Scanner geschlossen.");
+
+    } else {
+
+        scanMeldung("");
     }
 }
+
+
+// ERKANNTEN BARCODE ÜBERNEHMEN
+
+async function barcodeUebernehmen(vorgang, wert) {
+
+    if (!scannerGueltig(vorgang) || vorgang.erkannt) return;
+
+    const barcode = String(wert || "").trim();
+
+    if (!barcode) return;
+
+    vorgang.erkannt = true;
+
+    await scannerStoppen(false);
+
+    if (vorgang.sitzung !== sitzung ||
+        !freigeschaltet ||
+        scannerVorgang ||
+        vorgang.nummer !== scannerNummer) return;
+
+    if ($("barcode").value.trim() !== barcode) {
+        $("name").value = "";
+    }
+
+    $("barcode").value = barcode;
+
+    scanMeldung("✅ Barcode erkannt: " + barcode);
+
+    await produktSuchen();
+}
+
+
+// BARCODE AUS EINEM FOTO ERKENNEN
+
+async function barcodeAusFoto(datei) {
+
+    if (!scannerVerfuegbar()) return;
+
+    let vorgang;
+
+    try {
+
+        vorgang = scannerAnlegen("foto");
+
+        scanMeldung(
+            "Foto wird nach einem Barcode durchsucht ..."
+        );
+
+        vorgang.bereit = Promise.resolve().then(async () => {
+
+            if (!scannerGueltig(vorgang)) return "";
+
+            try {
+
+                // Originalfoto untersuchen
+
+                return await vorgang.instanz.scanFile(
+                    datei, false
+                );
+
+            } catch (fehler) {
+
+                if (!scannerGueltig(vorgang)) return "";
+
+                // Zweiter Versuch mit Bildausschnitt
+
+                scanMeldung(
+                    "Zweiter Versuch mit Bildausschnitt ..."
+                );
+
+                const ausschnitt = await fotoAusschnitt(datei);
+
+                if (!scannerGueltig(vorgang)) return "";
+
+                return vorgang.instanz.scanFile(
+                    ausschnitt, false
+                );
+            }
+        });
+
+        const barcode = await vorgang.bereit;
+
+        if (scannerGueltig(vorgang) && barcode) {
+
+            await barcodeUebernehmen(vorgang, barcode);
+
+        } else if (scannerGueltig(vorgang)) {
+
+            throw new Error("Kein Barcode erkannt.");
+        }
+
+    } catch (fehler) {
+
+        console.warn("Foto-Scan:", fehler);
+
+        if (vorgang && !scannerGueltig(vorgang)) return;
+
+        const aktuelleSitzung = sitzung;
+        const nummer = scannerNummer;
+
+        await scannerStoppen(false);
+
+        if (aktuelleSitzung !== sitzung ||
+            nummer !== scannerNummer) return;
+
+        if (freigeschaltet) {
+
+            scanMeldung(
+                "Kein Barcode erkennbar. Bitte ein scharfes Foto "
+                + "mit vollständigem Strichcode machen, ein JPEG/PNG "
+                + "auswählen oder Nummer eingeben."
+            );
+        }
+    }
+}
+
+
+// FOTO-AUSSCHNITT VERARBEITEN
+
+async function fotoAusschnitt(datei) {
+
+    const url = URL.createObjectURL(datei);
+
+    try {
+
+        const bild = await new Promise((resolve, reject) => {
+
+            const img = new Image();
+
+            img.onload = () => resolve(img);
+
+            img.onerror = () => reject(
+                new Error("Bildformat nicht lesbar.")
+            );
+
+            img.src = url;
+        });
+
+        const w = Math.max(
+            1, Math.floor(bild.naturalWidth * 0.9)
+        );
+
+        const h = Math.max(
+            1, Math.floor(bild.naturalHeight * 0.65)
+        );
+
+        const x = Math.floor(
+            (bild.naturalWidth - w) / 2
+        );
+
+        const y = Math.floor(
+            (bild.naturalHeight - h) / 2
+        );
+
+        const faktor = Math.min(
+            1, 2000 / Math.max(w, h)
+        );
+
+        const canvas = document.createElement("canvas");
+
+        canvas.width = Math.max(
+            1, Math.round(w * faktor)
+        );
+
+        canvas.height = Math.max(
+            1, Math.round(h * faktor)
+        );
+
+        const ctx = canvas.getContext("2d");
+
+        if (!ctx) {
+
+            throw new Error(
+                "Bildverarbeitung nicht verfügbar."
+            );
+        }
+
+        ctx.fillStyle = "#fff";
+
+        ctx.fillRect(
+            0, 0, canvas.width, canvas.height
+        );
+
+        ctx.drawImage(
+            bild,
+            x, y, w, h,
+            0, 0,
+            canvas.width,
+            canvas.height
+        );
+
+        const blob = await new Promise((resolve, reject) => {
+
+            canvas.toBlob(wert => {
+
+                if (wert) {
+
+                    resolve(wert);
+
+                } else {
+
+                    reject(new Error(
+                        "Bildausschnitt nicht lesbar."
+                    ));
+                }
+
+            }, "image/png");
+        });
+
+        return new File(
+            [blob],
+            "barcode-ausschnitt.png",
+            { type: "image/png" }
+        );
+
+    } finally {
+
+        URL.revokeObjectURL(url);
+    }
+}
+
+
+// KAMERA BEIM VERLASSEN DER SEITE FREIGEBEN
+
+window.addEventListener("pagehide", () => {
+
+    for (const video of $("reader").querySelectorAll("video")) {
+
+        for (const track of video.srcObject?.getTracks?.() || []) {
+
+            track.stop();
+        }
+    }
+
+    scannerStoppen(false);
+});
 
 
 // GEMEINSAMES BUCHUNGSJOURNAL
@@ -992,9 +1527,11 @@ function journalAnzeigen() {
         const zelle = document.createElement("td");
 
         zelle.colSpan = 6;
+
         zelle.textContent = "Noch keine Buchungen vorhanden.";
 
         zeile.appendChild(zelle);
+
         tabelle.appendChild(zeile);
 
         return;
@@ -1053,6 +1590,7 @@ function csvExportieren(daten, dateiname) {
         let text = String(wert ?? "");
 
         if (/^\s*[=+\-@]/.test(text)) {
+
             text = "'" + text;
         }
 
@@ -1126,10 +1664,12 @@ try {
     );
 
     if (Array.isArray(alt)) {
+
         lokaleDaten = alt;
     }
 
 } catch (fehler) {
+
     console.error(fehler);
 }
 

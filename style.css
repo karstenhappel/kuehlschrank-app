@@ -1,4 +1,3 @@
-
 * {
     box-sizing: border-box;
 }
@@ -56,6 +55,8 @@ button {
 input,
 select {
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
     background: white;
 }
 
@@ -79,6 +80,13 @@ button:disabled {
 
 [hidden] {
     display: none !important;
+}
+
+input[type="date"] {
+    display: block;
+    min-width: 0;
+    -webkit-appearance: none;
+    appearance: none;
 }
 
 /* Benutzerkonto und Anmeldung */
@@ -158,27 +166,90 @@ button:disabled {
 
 /* Barcode-Scanner */
 
+.scanner-bereich {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+}
+
 #scannerStart,
 #produktSuche {
     background: #2563eb;
 }
 
-#scannerStop {
-    background: #64748b;
+.scanner-bereich button {
+    margin: 0;
+}
+
+.scanner-foto-aktionen,
+.scanner-steuerung {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+#barcodeFoto,
+#barcodeBild {
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1d4ed8;
+    font-size: 15px;
+}
+
+#scannerBedienung {
+    min-width: 0;
+    background: #f1f5f9;
+    border-radius: 12px;
+    padding: 10px;
 }
 
 #reader {
     width: 100%;
-    max-width: 400px;
+    max-width: 520px;
     margin: auto;
+    overflow: hidden;
+    border-radius: 8px;
 }
 
+#reader video {
+    display: block;
+    max-width: 100%;
+}
+
+#scannerTipp {
+    margin: 10px 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: #475569;
+}
+
+#scannerStop {
+    background: #64748b;
+    grid-column: 1 / -1;
+}
+
+#scannerLicht {
+    background: #1e293b;
+}
+
+#scannerLicht:not([hidden]) + #scannerStop {
+    grid-column: auto;
+}
+
+#scannerLicht[aria-pressed="true"] {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+#scanStatus,
 #suchStatus {
     font-size: 14px;
     color: #475569;
     margin: 5px 0;
+    overflow-wrap: anywhere;
 }
 
+#scanStatus:empty,
 #suchStatus:empty {
     display: none;
 }
@@ -271,6 +342,7 @@ td {
 /* Smartphone-Darstellung */
 
 @media (max-width: 480px) {
+
     body {
         padding: 12px;
     }
@@ -286,5 +358,10 @@ td {
     th,
     td {
         padding: 10px;
+    }
+
+    .scanner-foto-aktionen button {
+        font-size: 14px;
+        padding: 10px 6px;
     }
 }

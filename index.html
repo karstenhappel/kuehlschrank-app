@@ -1,0 +1,83 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Kühlschrank-Inventur</title>
+
+    <link rel="stylesheet" href="style.css">
+
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+
+    <script src="script.js" defer></script>
+</head>
+<body>
+
+    <header>
+        <h1>🧊 Mein Kühlschrank</h1>
+    </header>
+
+    <main>
+        <section>
+            <h2>Artikel hinzufügen</h2>
+
+            <form id="buchung">
+
+                <button type="button" id="scannerStart">
+                    📷 Barcode scannen
+                </button>
+
+                <button type="button" id="scannerStop" hidden>
+                    Scanner schließen
+                </button>
+
+                <div id="reader" hidden
+                     style="width: 100%; max-width: 400px; margin: auto;">
+                </div>
+
+                <label for="name">Artikelname</label>
+                <input id="name" type="text" required>
+
+                <label for="barcode">Barcode</label>
+                <input id="barcode" type="text" inputmode="numeric">
+
+                <button type="button" id="produktSuche">
+                    🔍 Produkt suchen
+                </button>
+
+                <p id="suchStatus" aria-live="polite"></p>
+
+                <label for="menge">Menge</label>
+                <input id="menge" type="number" min="0.01"
+                       step="any" value="1" required>
+
+                <label for="einheit">Einheit</label>
+                <select id="einheit">
+                    <option>Stk</option>
+                    <option>g</option>
+                    <option>kg</option>
+                    <option>ml</option>
+                    <option>l</option>
+                    <option>Pck</option>
+                </select>
+
+                <label for="mhd">Mindesthaltbarkeitsdatum</label>
+                <input id="mhd" type="date">
+
+                <button type="submit">
+                    Artikel hinzufügen
+                </button>
+
+            </form>
+        </section>
+
+        <section>
+            <h2>Aktueller Bestand</h2>
+            <div id="bestand"></div>
+        </section>
+    </main>
+
+</body>
+</html>

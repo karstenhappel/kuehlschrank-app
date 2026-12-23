@@ -110,7 +110,7 @@ button:disabled {
     background: #dc2626;
 }
 
-/* Barcode-Scanner und Produktsuche */
+/* Barcode-Scanner */
 
 #scannerStart,
 #produktSuche {
@@ -167,6 +167,56 @@ button:disabled {
     background: #fee2e2;
 }
 
+/* Buchungsjournal */
+
+summary {
+    cursor: pointer;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.journal-scroll {
+    overflow-x: auto;
+    margin-top: 16px;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+}
+
+th {
+    background: #f1f5f9;
+    color: #475569;
+}
+
+th,
+td {
+    padding: 12px;
+    text-align: left;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+td {
+    white-space: nowrap;
+}
+
+.journal-zugang {
+    color: #15803d;
+    font-weight: 600;
+}
+
+.journal-entnahme {
+    color: #dc2626;
+    font-weight: 600;
+}
+
+#csvExport {
+    background: #2563eb;
+    margin-top: 16px;
+}
+
 /* Smartphone-Darstellung */
 
 @media (max-width: 480px) {
@@ -180,5 +230,10 @@ button:disabled {
 
     h1 {
         font-size: 24px;
+    }
+
+    th,
+    td {
+        padding: 10px;
     }
 }

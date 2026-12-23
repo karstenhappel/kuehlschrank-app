@@ -7,10 +7,10 @@
 
     <title>Kühlschrank-Inventur</title>
 
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=1.2">
 
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
-    <script defer src="script.js"></script>
+    <script defer src="script.js?v=1.2"></script>
 </head>
 <body>
 
@@ -84,6 +84,37 @@
         <section>
             <h2>Aktueller Bestand</h2>
             <div id="bestand"></div>
+        </section>
+
+        <section>
+            <details>
+                <summary>
+                    📋 Buchungsjournal
+                    (<span id="journalAnzahl">0</span>)
+                </summary>
+
+                <button type="button" id="csvExport">
+                    📥 CSV herunterladen
+                </button>
+
+                <div class="journal-scroll">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Zeitpunkt</th>
+                                <th>Buchung</th>
+                                <th>Artikel</th>
+                                <th>Menge</th>
+                                <th>MHD</th>
+                                <th>Barcode</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="journalTabelle"></tbody>
+                    </table>
+                </div>
+
+            </details>
         </section>
     </main>
 

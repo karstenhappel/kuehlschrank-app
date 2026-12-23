@@ -1,5 +1,5 @@
 
-// Gespeicherte Buchungen laden
+// GESPEICHERTE BUCHUNGEN LADEN
 
 let journal = JSON.parse(
     localStorage.getItem("kuehlschrank") || "[]"
@@ -63,7 +63,10 @@ formular.addEventListener("submit", function (event) {
 
     if (!artikel.name || !Number.isFinite(artikel.menge)
         || artikel.menge <= 0) {
-        meldung.textContent = "Bitte Artikel und Menge angeben.";
+
+        meldung.textContent =
+            "Bitte Artikel und Menge angeben.";
+
         return;
     }
 
@@ -95,16 +98,16 @@ function buchen(buchungen) {
             JSON.stringify(neuesJournal)
         );
 
-        journal = neuesJournal;
-
-        anzeigen();
-
-        return true;
-
     } catch (fehler) {
         meldung.textContent = "Speichern fehlgeschlagen.";
         return false;
     }
+
+    journal = neuesJournal;
+
+    anzeigen();
+
+    return true;
 }
 
 
@@ -160,9 +163,10 @@ function entnehmen(artikel) {
     );
 
     if (vorhanden + 0.000001 < artikel.menge) {
+
         meldung.textContent =
             "❌ Nicht genug Bestand. Verfügbar: "
-            + Number(vorhanden.toFixed(3))
+            + mengeFormatieren(vorhanden)
             + " " + artikel.einheit;
 
         return false;
@@ -192,9 +196,27 @@ function entnehmen(artikel) {
 }
 
 
+// DATUM UND MENGE FORMATIEREN
+
+function datumFormatieren(datum) {
+    return datum
+        ? datum.split("-").reverse().join(".")
+        : "–";
+}
+
+function mengeFormatieren(menge) {
+    return Number(menge).toLocaleString("de-DE", {
+        maximumFractionDigits: 3
+    });
+}
+
+
 // BESTAND ANZEIGEN
 
 function anzeigen() {
+
+    journalAnzeigen();
+
     bestand.replaceChildren();
 
     const liste = bestandBerechnen();
@@ -212,6 +234,7 @@ function anzeigen() {
         // Mindesthaltbarkeit prüfen
 
         if (artikel.mhd) {
+
             const heute = new Date();
             heute.setHours(0, 0, 0, 0);
 
@@ -231,14 +254,12 @@ function anzeigen() {
 
         const info = document.createElement("span");
 
-        const datum = artikel.mhd
-            ? artikel.mhd.split("-").reverse().join(".")
-            : "";
-
         info.textContent =
             `${artikel.name} – ` +
-            `${Number(artikel.menge.toFixed(3))} ${artikel.einheit}` +
-            (datum ? ` | MHD: ${datum}` : "");
+            `${mengeFormatieren(artikel.menge)} ${artikel.einheit}` +
+            (artikel.mhd
+                ? ` | MHD: ${datumFormatieren(artikel.mhd)}`
+                : "");
 
         // Schnell-Entnahme
 
@@ -246,6 +267,7 @@ function anzeigen() {
         minus.textContent = "−";
 
         minus.onclick = function () {
+
             buchen([{
                 ...artikel,
                 menge: Math.min(1, artikel.menge),
@@ -260,6 +282,7 @@ function anzeigen() {
         plus.textContent = "+";
 
         plus.onclick = function () {
+
             buchen([{
                 ...artikel,
                 menge: 1,
@@ -281,6 +304,7 @@ $("produktSuche").addEventListener(
 );
 
 async function produktSuchen() {
+
     const barcode = $("barcode").value.trim();
 
     if (!barcode) {
@@ -295,16 +319,20 @@ async function produktSuchen() {
     );
 
     if (bekannt) {
+
         $("name").value = bekannt.name;
         $("einheit").value = bekannt.einheit;
 
-        meldung.textContent = "✅ Bekanntes Produkt gefunden.";
+        meldung.textContent =
+            "✅ Bekanntes Produkt gefunden.";
+
         return;
     }
 
     meldung.textContent = "Produkt wird gesucht ...";
 
     try {
+
         const antwort = await fetch(
             "https://world.openfoodfacts.org/api/v2/product/"
             + encodeURIComponent(barcode)
@@ -332,12 +360,15 @@ async function produktSuchen() {
                 "✅ Gefunden: " + daten.product.product_name;
 
         } else {
+
             meldung.textContent =
                 "Produkt unbekannt. Bitte Namen eingeben.";
         }
 
     } catch (fehler) {
-        meldung.textContent = "Online-Suche nicht verfügbar.";
+
+        meldung.textContent =
+            "Online-Suche nicht verfügbar.";
     }
 }
 
@@ -356,7 +387,10 @@ async function scannerStarten() {
     if (scanner) return;
 
     if (typeof Html5Qrcode === "undefined") {
-        meldung.textContent = "Scanner konnte nicht geladen werden.";
+
+        meldung.textContent =
+            "Scanner konnte nicht geladen werden.";
+
         return;
     }
 
@@ -367,7 +401,9 @@ async function scannerStarten() {
     meldung.textContent = "Kamera wird gestartet ...";
 
     try {
+
         scanner = new Html5Qrcode("reader", {
+
             formatsToSupport: [
                 Html5QrcodeSupportedFormats.EAN_13,
                 Html5QrcodeSupportedFormats.EAN_8,
@@ -378,6 +414,7 @@ async function scannerStarten() {
         });
 
         await scanner.start(
+
             { facingMode: "environment" },
             { fps: 10 },
 
@@ -397,6 +434,7 @@ async function scannerStarten() {
         );
 
         if (scanner && !barcodeErkannt) {
+
             stopButton.hidden = false;
 
             meldung.textContent =
@@ -404,6 +442,7 @@ async function scannerStarten() {
         }
 
     } catch (fehler) {
+
         await scannerStoppen();
 
         meldung.textContent =
@@ -440,6 +479,149 @@ async function scannerStoppen() {
     startButton.disabled = false;
 
     meldung.textContent = "Scanner geschlossen.";
+}
+
+
+// BUCHUNGSJOURNAL ANZEIGEN
+
+function journalAnzeigen() {
+
+    const tabelle = $("journalTabelle");
+
+    tabelle.replaceChildren();
+
+    $("journalAnzahl").textContent = journal.length;
+
+    $("csvExport").disabled = journal.length === 0;
+
+    if (journal.length === 0) {
+
+        const zeile = document.createElement("tr");
+        const zelle = document.createElement("td");
+
+        zelle.colSpan = 6;
+        zelle.textContent = "Noch keine Buchungen vorhanden.";
+
+        zeile.appendChild(zelle);
+        tabelle.appendChild(zeile);
+
+        return;
+    }
+
+    // Neueste Buchungen zuerst anzeigen
+
+    for (const eintrag of [...journal].reverse()) {
+
+        const zeile = document.createElement("tr");
+
+        const werte = [
+            new Date(eintrag.zeit).toLocaleString("de-DE"),
+            eintrag.typ,
+            eintrag.name,
+            mengeFormatieren(eintrag.menge)
+                + " " + eintrag.einheit,
+            datumFormatieren(eintrag.mhd),
+            eintrag.barcode || "–"
+        ];
+
+        werte.forEach((wert, index) => {
+
+            const zelle = document.createElement("td");
+
+            zelle.textContent = wert;
+
+            if (index === 1) {
+
+                zelle.className =
+                    eintrag.typ === "Zugang"
+                        ? "journal-zugang"
+                        : "journal-entnahme";
+            }
+
+            zeile.appendChild(zelle);
+        });
+
+        tabelle.appendChild(zeile);
+    }
+}
+
+
+// CSV-EXPORT FÜR EXCEL
+
+$("csvExport").addEventListener("click", csvExportieren);
+
+function csvExportieren() {
+
+    // Sonderzeichen und CSV-Formeln sicher behandeln
+
+    function csvFeld(wert) {
+
+        let text = String(wert ?? "");
+
+        if (/^\s*[=+\-@]/.test(text)) {
+            text = "'" + text;
+        }
+
+        return '"' + text.replace(/"/g, '""') + '"';
+    }
+
+    const zeilen = [
+        [
+            "Zeitpunkt",
+            "Buchung",
+            "Artikel",
+            "Menge",
+            "Einheit",
+            "MHD",
+            "Barcode"
+        ]
+    ];
+
+    for (const eintrag of journal) {
+
+        zeilen.push([
+            new Date(eintrag.zeit).toLocaleString("de-DE"),
+            eintrag.typ,
+            eintrag.name,
+            String(Number(eintrag.menge.toFixed(6)))
+                .replace(".", ","),
+            eintrag.einheit,
+            eintrag.mhd
+                ? datumFormatieren(eintrag.mhd)
+                : "",
+            eintrag.barcode || ""
+        ]);
+    }
+
+    const csv = zeilen
+        .map(zeile => zeile.map(csvFeld).join(";"))
+        .join("\r\n");
+
+    // UTF-8-Kennung für deutsche Umlaute in Excel
+
+    const datei = new Blob(
+        ["\uFEFF" + csv],
+        { type: "text/csv;charset=utf-8;" }
+    );
+
+    const url = URL.createObjectURL(datei);
+
+    const link = document.createElement("a");
+
+    link.href = url;
+
+    link.download =
+        "kuehlschrank_journal_"
+        + new Date().toISOString().slice(0, 10)
+        + ".csv";
+
+    document.body.appendChild(link);
+
+    link.click();
+
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 

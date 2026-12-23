@@ -5,15 +5,11 @@ service cloud.firestore {
 
     // PROJEKT KÜHLSCHRANK
     // Familie Happel
-    // Version 2.2.1
-
-    // ANMELDUNG PRÜFEN
+    // Version 2.3
 
     function angemeldet() {
       return request.auth != null;
     }
-
-    // FREIGESCHALTETE MITGLIEDER PRÜFEN
 
     function istMitglied() {
       return angemeldet()
@@ -96,7 +92,6 @@ service cloud.firestore {
     // MITGLIEDER
 
     match /Mitglieder/{uid} {
-
       allow get: if angemeldet()
         && request.auth.uid == uid;
 
@@ -127,6 +122,68 @@ service cloud.firestore {
         && journalGueltig();
 
       allow update, delete: if false;
+    }
+
+    // ARTIKELSTAMM
+
+    match /artikelstamm/{artikelId} {
+
+      function artikelGueltig() {
+        let d = request.resource.data;
+
+        return d.keys().hasAll([
+          'name',
+          'barcode',
+          'einheit',
+          'kategorie',
+          'aktualisiert'
+        ])
+        && d.keys().hasOnly([
+          'name',
+          'barcode',
+          'einheit',
+          'kategorie',
+          'aktualisiert'
+        ])
+        && d.name is string
+        && d.name.size() > 0
+        && d.barcode is string
+        && d.einheit in ['Stk', 'g', 'kg', 'ml', 'l', 'Pck']
+        && d.kategorie in [
+          '',
+          'obst',
+          'milch',
+          'fleisch',
+          'getraenke',
+          'brot',
+          'aufstrich',
+          'snacks',
+          'vorraete',
+          'fertig',
+          'sonstiges'
+        ]
+        && d.aktualisiert == request.time;
+      }
+
+      function passendeEinheit() {
+        let pfad = /databases/$(database)/documents/produkte/$(artikelId);
+
+        return !exists(pfad)
+          || get(pfad).data.einheit == request.resource.data.einheit;
+      }
+
+      allow read: if istMitglied();
+
+      allow create: if istMitglied()
+        && artikelGueltig()
+        && passendeEinheit();
+
+      allow update: if istMitglied()
+        && artikelGueltig()
+        && passendeEinheit()
+        && request.resource.data.einheit == resource.data.einheit;
+
+      allow delete: if false;
     }
 
     // ALLE ANDEREN ZUGRIFFE SPERREN

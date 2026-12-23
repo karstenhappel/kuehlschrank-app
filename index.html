@@ -6,11 +6,11 @@
 
     <title>Kühlschrank-Inventur</title>
 
-    <link rel="stylesheet" href="style.css?v=2.2">
+    <link rel="stylesheet" href="style.css?v=2.3">
 
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 
-    <script type="module" src="script.js?v=2.2"></script>
+    <script type="module" src="script.js?v=2.3"></script>
 </head>
 <body>
 
@@ -70,6 +70,14 @@
             </div>
 
             <form id="buchung">
+
+                <label for="artikelAuswahl">
+                    Artikel aus dem Artikelstamm
+                </label>
+
+                <select id="artikelAuswahl">
+                    <option value="">Artikel manuell eingeben</option>
+                </select>
 
                 <div class="scanner-bereich">
 
@@ -139,6 +147,22 @@
 
                 <p id="suchStatus" aria-live="polite"></p>
 
+                <label for="artikelKategorie">Kategorie</label>
+
+                <select id="artikelKategorie">
+                    <option value="">Automatisch</option>
+                    <option value="obst">Obst &amp; Gemüse</option>
+                    <option value="milch">Milchprodukte &amp; Eier</option>
+                    <option value="fleisch">Fleisch &amp; Fisch</option>
+                    <option value="getraenke">Getränke</option>
+                    <option value="brot">Brot &amp; Backwaren</option>
+                    <option value="aufstrich">Aufstriche &amp; Saucen</option>
+                    <option value="snacks">Süßes &amp; Snacks</option>
+                    <option value="vorraete">Vorräte &amp; Grundzutaten</option>
+                    <option value="fertig">Tiefkühl &amp; Fertiggerichte</option>
+                    <option value="sonstiges">Sonstiges</option>
+                </select>
+
                 <div id="produktVorschau" hidden></div>
 
                 <label for="menge">Menge</label>
@@ -172,6 +196,75 @@
 
         <section>
 
+            <details>
+
+                <summary>
+                    🗂️ Artikelstamm
+                    (<span id="stammAnzahl">0</span>)
+                </summary>
+
+                <p>
+                    Hier kannst du Artikel ohne Buchung anlegen
+                    und Namen, Barcodes und Kategorien bearbeiten.
+                    Die Einheit vorhandener Artikel bleibt unverändert.
+                </p>
+
+                <form id="stammForm">
+
+                    <label for="stammAuswahl">Artikel auswählen</label>
+
+                    <select id="stammAuswahl">
+                        <option value="">Neuen Artikel anlegen</option>
+                    </select>
+
+                    <label for="stammName">Artikelname</label>
+                    <input id="stammName" type="text" required>
+
+                    <label for="stammBarcode">Barcode (optional)</label>
+                    <input id="stammBarcode" type="text"
+                           inputmode="numeric" autocomplete="off">
+
+                    <label for="stammEinheit">Einheit</label>
+
+                    <select id="stammEinheit">
+                        <option>Stk</option>
+                        <option>g</option>
+                        <option>kg</option>
+                        <option>ml</option>
+                        <option>l</option>
+                        <option>Pck</option>
+                    </select>
+
+                    <label for="stammKategorie">Kategorie</label>
+
+                    <select id="stammKategorie">
+                        <option value="">Automatisch</option>
+                        <option value="obst">Obst &amp; Gemüse</option>
+                        <option value="milch">Milchprodukte &amp; Eier</option>
+                        <option value="fleisch">Fleisch &amp; Fisch</option>
+                        <option value="getraenke">Getränke</option>
+                        <option value="brot">Brot &amp; Backwaren</option>
+                        <option value="aufstrich">Aufstriche &amp; Saucen</option>
+                        <option value="snacks">Süßes &amp; Snacks</option>
+                        <option value="vorraete">Vorräte &amp; Grundzutaten</option>
+                        <option value="fertig">Tiefkühl &amp; Fertiggerichte</option>
+                        <option value="sonstiges">Sonstiges</option>
+                    </select>
+
+                    <button type="submit" id="stammSpeichern" disabled>
+                        Artikel speichern
+                    </button>
+
+                    <p id="stammStatus" role="status"></p>
+
+                </form>
+
+            </details>
+
+        </section>
+
+        <section>
+
             <h2>Aktueller Bestand</h2>
 
             <div class="bestand-filter">
@@ -184,7 +277,6 @@
                 <label for="kategorieFilter">Kategorie</label>
 
                 <select id="kategorieFilter">
-
                     <option value="">Alle Kategorien</option>
                     <option value="obst">Obst &amp; Gemüse</option>
                     <option value="milch">Milchprodukte &amp; Eier</option>
@@ -196,7 +288,6 @@
                     <option value="vorraete">Vorräte &amp; Grundzutaten</option>
                     <option value="fertig">Tiefkühl &amp; Fertiggerichte</option>
                     <option value="sonstiges">Sonstiges</option>
-
                 </select>
 
             </div>

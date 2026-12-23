@@ -7,20 +7,61 @@
 
     <title>Kühlschrank-Inventur</title>
 
-    <link rel="stylesheet" href="style.css?v=1.2">
+    <link rel="stylesheet" href="style.css?v=2.0">
 
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
-    <script defer src="script.js?v=1.2"></script>
+
+    <script type="module" src="script.js?v=2.0"></script>
 </head>
 <body>
 
     <header>
         <h1>🧊 Mein Kühlschrank</h1>
+
+        <div id="kontoBereich" hidden>
+            <p id="benutzerEmail"></p>
+
+            <button type="button" id="abmelden">
+                Abmelden
+            </button>
+        </div>
     </header>
 
-    <main>
+    <section id="loginBereich">
+
+        <h2>Willkommen</h2>
+
+        <form id="loginForm">
+
+            <label for="email">E-Mail-Adresse</label>
+            <input id="email" type="email"
+                   autocomplete="username" required>
+
+            <label for="passwort">Passwort</label>
+            <input id="passwort" type="password"
+                   autocomplete="current-password" required>
+
+            <button type="submit" id="loginButton">
+                Anmelden
+            </button>
+
+        </form>
+
+        <p id="loginStatus" aria-live="polite">
+            Verbindung wird hergestellt ...
+        </p>
+
+    </section>
+
+    <main id="appBereich" hidden>
+
+        <div id="syncStatus" role="status">
+            Datenbank wird verbunden ...
+        </div>
+
         <section>
             <div class="modus">
+
                 <button type="button" id="zugang" class="aktiv">
                     ＋ Zugang
                 </button>
@@ -28,6 +69,7 @@
                 <button type="button" id="entnahme">
                     − Entnahme
                 </button>
+
             </div>
 
             <form id="buchung">
@@ -74,7 +116,7 @@
 
                 <input id="mhd" type="date">
 
-                <button type="submit" id="buchungsButton">
+                <button type="submit" id="buchungsButton" disabled>
                     Zugang buchen
                 </button>
 
@@ -87,6 +129,7 @@
         </section>
 
         <section>
+
             <details>
                 <summary>
                     📋 Buchungsjournal
@@ -95,6 +138,10 @@
 
                 <button type="button" id="csvExport">
                     📥 CSV herunterladen
+                </button>
+
+                <button type="button" id="lokaleSicherung" hidden>
+                    Alte lokale Buchungen sichern
                 </button>
 
                 <div class="journal-scroll">
@@ -115,7 +162,9 @@
                 </div>
 
             </details>
+
         </section>
+
     </main>
 
 </body>

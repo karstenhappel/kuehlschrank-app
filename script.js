@@ -1,19 +1,318 @@
 
-// GESPEICHERTE BUCHUNGEN LADEN
+// FIREBASE IMPORTIEREN
 
-let journal = JSON.parse(
-    localStorage.getItem("kuehlschrank") || "[]"
-);
+import {
+    initializeApp
+} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+
+import {
+    getAuth,
+    signInWithEmailAndPassword,
+    onAuthStateChanged,
+    signOut
+} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+
+import {
+    getFirestore,
+    collection,
+    doc,
+    getDocFromServer,
+    onSnapshot,
+    query,
+    orderBy,
+    runTransaction,
+    serverTimestamp
+} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+
+
+// FIREBASE KONFIGURATION
+
+const firebaseConfig = {
+    apiKey: "AIzaSyDuQpgwyQed6ctLxSBiLf_xOIGBRmcIl5A",
+    authDomain: "kuehlschrank-app-19c25.firebaseapp.com",
+    projectId: "kuehlschrank-app-19c25",
+    storageBucket: "kuehlschrank-app-19c25.firebasestorage.app",
+    messagingSenderId: "713413568987",
+    appId: "1:713413568987:web:a5398419f064ea98ba9ffe"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
 
 const $ = id => document.getElementById(id);
 
-const formular = $("buchung");
-const bestand = $("bestand");
-const meldung = $("suchStatus");
+let produkte = [];
+let journal = [];
 
 let modus = "Zugang";
 let scanner = null;
 let barcodeErkannt = false;
+
+let freigeschaltet = false;
+let produkteOnline = false;
+let journalOnline = false;
+let beschaeftigt = false;
+let abonnements = [];
+let sitzung = 0;
+
+
+// BENUTZER ANMELDEN
+
+$("loginForm").addEventListener("submit", async event => {
+
+    event.preventDefault();
+
+    $("loginButton").disabled = true;
+    $("loginStatus").textContent = "Anmeldung läuft ...";
+
+    try {
+
+        await signInWithEmailAndPassword(
+            auth,
+            $("email").value.trim(),
+            $("passwort").value
+        );
+
+    } catch (fehler) {
+
+        console.error(fehler);
+
+        $("loginStatus").textContent =
+            "Anmeldung fehlgeschlagen. Bitte Zugangsdaten prüfen.";
+
+        $("loginButton").disabled = false;
+
+    } finally {
+
+        $("passwort").value = "";
+    }
+});
+
+
+// BENUTZER ABMELDEN
+
+$("abmelden").addEventListener("click", async () => {
+
+    try {
+        await signOut(auth);
+    } catch (fehler) {
+        $("syncStatus").textContent =
+            "Abmeldung fehlgeschlagen.";
+    }
+});
+
+
+// ANMELDUNG UND MITGLIEDSCHAFT PRÜFEN
+
+onAuthStateChanged(auth, async benutzer => {
+
+    const aktuelleSitzung = ++sitzung;
+
+    abonnements.forEach(beenden => beenden());
+    abonnements = [];
+
+    freigeschaltet = false;
+    produkteOnline = false;
+    journalOnline = false;
+    beschaeftigt = false;
+
+    produkte = [];
+    journal = [];
+
+    $("appBereich").hidden = true;
+    $("loginBereich").hidden = false;
+
+    $("bestand").replaceChildren();
+    $("journalTabelle").replaceChildren();
+    $("suchStatus").textContent = "";
+    $("buchung").reset();
+
+    await scannerStoppen(false);
+
+    if (aktuelleSitzung !== sitzung) return;
+
+    $("kontoBereich").hidden = !benutzer;
+    $("loginForm").hidden = !!benutzer;
+
+    if (!benutzer) {
+
+        $("benutzerEmail").textContent = "";
+        $("loginButton").disabled = false;
+
+        $("loginStatus").textContent =
+            "Bitte melde dich mit deinem Benutzerkonto an.";
+
+        return;
+    }
+
+    $("benutzerEmail").textContent = benutzer.email || "";
+
+    $("loginStatus").textContent =
+        "Zugriffsberechtigung wird geprüft ...";
+
+    try {
+
+        const mitglied = await getDocFromServer(
+            doc(db, "Mitglieder", benutzer.uid)
+        );
+
+        if (aktuelleSitzung !== sitzung) return;
+
+        if (!mitglied.exists() ||
+            mitglied.data().aktiv !== true) {
+
+            $("loginStatus").textContent =
+                "Dein Konto wurde noch nicht freigeschaltet.";
+
+            return;
+        }
+
+        freigeschaltet = true;
+
+        $("loginBereich").hidden = true;
+        $("appBereich").hidden = false;
+
+        modusWaehlen("Zugang");
+
+        datenbankVerbinden(aktuelleSitzung);
+
+    } catch (fehler) {
+
+        console.error(fehler);
+
+        $("loginStatus").textContent =
+            "Zugriff konnte nicht geprüft werden. "
+            + "Bitte Internetverbindung kontrollieren.";
+    }
+});
+
+
+// LIVE-DATENBANK VERBINDEN
+
+function datenbankVerbinden(aktuelleSitzung) {
+
+    aktualisieren();
+
+    const bestandAbo = onSnapshot(
+
+        collection(db, "produkte"),
+
+        { includeMetadataChanges: true },
+
+        snapshot => {
+
+            if (aktuelleSitzung !== sitzung) return;
+
+            produkte = snapshot.docs.map(dokument => ({
+                id: dokument.id,
+                ...dokument.data()
+            }));
+
+            produkteOnline = !snapshot.metadata.fromCache;
+
+            aktualisieren();
+        },
+
+        fehler => datenbankFehler(fehler, aktuelleSitzung)
+    );
+
+    abonnements.push(bestandAbo);
+
+    const journalAbfrage = query(
+        collection(db, "journal"),
+        orderBy("zeit", "desc")
+    );
+
+    const journalAbo = onSnapshot(
+
+        journalAbfrage,
+
+        { includeMetadataChanges: true },
+
+        snapshot => {
+
+            if (aktuelleSitzung !== sitzung) return;
+
+            journal = snapshot.docs.map(dokument =>
+                dokument.data({
+                    serverTimestamps: "estimate"
+                })
+            );
+
+            journalOnline = !snapshot.metadata.fromCache;
+
+            journalAnzeigen();
+
+            aktualisieren();
+        },
+
+        fehler => datenbankFehler(fehler, aktuelleSitzung)
+    );
+
+    abonnements.push(journalAbo);
+}
+
+
+// VERBINDUNGSSTATUS
+
+function istOnline() {
+
+    return freigeschaltet &&
+        produkteOnline &&
+        journalOnline;
+}
+
+function aktualisieren() {
+
+    const online = istOnline();
+
+    $("syncStatus").textContent = online
+        ? "🟢 Live mit der Familien-Datenbank verbunden"
+        : "🔵 Verbindung wird hergestellt / Offline";
+
+    $("syncStatus").classList.toggle("online", online);
+
+    $("buchungsButton").disabled =
+        !online || beschaeftigt;
+
+    bestandAnzeigen();
+}
+
+function datenbankFehler(fehler, aktuelleSitzung) {
+
+    if (aktuelleSitzung !== sitzung) return;
+
+    console.error(fehler);
+
+    produkteOnline = false;
+    journalOnline = false;
+
+    aktualisieren();
+
+    if (fehler.code === "permission-denied") {
+
+        abonnements.forEach(beenden => beenden());
+        abonnements = [];
+
+        freigeschaltet = false;
+        produkte = [];
+        journal = [];
+
+        $("appBereich").hidden = true;
+        $("loginBereich").hidden = false;
+
+        $("loginStatus").textContent =
+            "Kein Zugriff auf die Datenbank.";
+
+        scannerStoppen(false);
+
+    } else {
+
+        $("syncStatus").textContent =
+            "Datenbankfehler. Bitte Seite neu laden.";
+    }
+}
 
 
 // ZUGANG UND ENTNAHME
@@ -27,6 +326,7 @@ $("entnahme").addEventListener("click", () => {
 });
 
 function modusWaehlen(neuerModus) {
+
     modus = neuerModus;
 
     const istZugang = modus === "Zugang";
@@ -37,18 +337,23 @@ function modusWaehlen(neuerModus) {
     $("mhd").hidden = !istZugang;
     $("mhdLabel").hidden = !istZugang;
 
-    $("buchungsButton").textContent =
-        istZugang ? "Zugang buchen" : "Entnahme buchen";
+    $("buchungsButton").textContent = istZugang
+        ? "Zugang buchen"
+        : "Entnahme buchen";
 
-    $("buchungsButton").classList.toggle("rot", !istZugang);
+    $("buchungsButton").classList.toggle(
+        "rot",
+        !istZugang
+    );
 
-    meldung.textContent = "";
+    $("suchStatus").textContent = "";
 }
 
 
 // FORMULAR VERARBEITEN
 
-formular.addEventListener("submit", function (event) {
+$("buchung").addEventListener("submit", async event => {
+
     event.preventDefault();
 
     const artikel = {
@@ -57,247 +362,395 @@ formular.addEventListener("submit", function (event) {
         menge: Number($("menge").value),
         einheit: $("einheit").value,
         mhd: $("mhd").value,
-        typ: modus,
-        zeit: new Date().toISOString()
+        typ: modus
     };
 
-    if (!artikel.name || !Number.isFinite(artikel.menge)
-        || artikel.menge <= 0) {
-
-        meldung.textContent =
-            "Bitte Artikel und Menge angeben.";
-
-        return;
-    }
-
-    let erfolgreich;
-
-    if (modus === "Zugang") {
-        erfolgreich = buchen([artikel]);
-    } else {
-        erfolgreich = entnehmen(artikel);
-    }
+    const erfolgreich = await buchen(artikel);
 
     if (erfolgreich) {
-        formular.reset();
-
-        meldung.textContent =
-            "✅ " + modus + " erfolgreich gebucht.";
+        $("buchung").reset();
     }
 });
 
 
-// BUCHUNGEN SPEICHERN
+// EINDEUTIGE PRODUKT-ID ERZEUGEN
 
-function buchen(buchungen) {
-    const neuesJournal = [...journal, ...buchungen];
+async function produktId(artikel) {
 
-    try {
-        localStorage.setItem(
-            "kuehlschrank",
-            JSON.stringify(neuesJournal)
-        );
+    const text = JSON.stringify([
+        artikel.name.trim().toLowerCase(),
+        artikel.einheit
+    ]);
 
-    } catch (fehler) {
-        meldung.textContent = "Speichern fehlgeschlagen.";
-        return false;
-    }
+    const daten = new TextEncoder().encode(text);
 
-    journal = neuesJournal;
-
-    anzeigen();
-
-    return true;
-}
-
-
-// BESTAND BERECHNEN
-
-function bestandBerechnen() {
-    const liste = {};
-
-    for (const artikel of journal) {
-
-        const key = JSON.stringify([
-            artikel.name.toLowerCase(),
-            artikel.einheit,
-            artikel.mhd || ""
-        ]);
-
-        if (!liste[key]) {
-            liste[key] = { ...artikel, menge: 0 };
-        }
-
-        if (artikel.typ === "Zugang") {
-            liste[key].menge += artikel.menge;
-        } else {
-            liste[key].menge -= artikel.menge;
-        }
-
-        if (artikel.barcode) {
-            liste[key].barcode = artikel.barcode;
-        }
-    }
-
-    return Object.values(liste)
-        .filter(artikel => artikel.menge > 0.000001);
-}
-
-
-// ENTNAHME NACH MINDESTHALTBARKEIT
-
-function entnehmen(artikel) {
-
-    const chargen = bestandBerechnen()
-        .filter(eintrag =>
-            eintrag.name.toLowerCase() ===
-                artikel.name.toLowerCase()
-            && eintrag.einheit === artikel.einheit
-        )
-        .sort((a, b) =>
-            (a.mhd || "9999").localeCompare(b.mhd || "9999")
-        );
-
-    const vorhanden = chargen.reduce(
-        (summe, charge) => summe + charge.menge, 0
+    const hash = await crypto.subtle.digest(
+        "SHA-256",
+        daten
     );
 
-    if (vorhanden + 0.000001 < artikel.menge) {
+    return Array.from(new Uint8Array(hash))
+        .map(wert => wert.toString(16).padStart(2, "0"))
+        .join("");
+}
 
-        meldung.textContent =
-            "❌ Nicht genug Bestand. Verfügbar: "
-            + mengeFormatieren(vorhanden)
-            + " " + artikel.einheit;
+
+// ONLINE BUCHEN
+
+function runden(zahl) {
+    return Math.round(zahl * 1000000) / 1000000;
+}
+
+async function buchen(artikel, zielMhd = null) {
+
+    if (!istOnline() || !auth.currentUser || beschaeftigt) {
+
+        $("suchStatus").textContent =
+            "Bitte auf die Datenbankverbindung warten.";
 
         return false;
     }
 
-    let rest = artikel.menge;
-    const buchungen = [];
+    artikel.menge = runden(artikel.menge);
 
-    for (const charge of chargen) {
+    if (!artikel.name ||
+        !Number.isFinite(artikel.menge) ||
+        artikel.menge <= 0) {
 
-        if (rest <= 0.000001) break;
+        $("suchStatus").textContent =
+            "Bitte Artikel und gültige Menge angeben.";
 
-        const teilmenge = Math.min(rest, charge.menge);
-
-        buchungen.push({
-            ...charge,
-            barcode: artikel.barcode || charge.barcode || "",
-            menge: teilmenge,
-            typ: "Entnahme",
-            zeit: new Date().toISOString()
-        });
-
-        rest -= teilmenge;
+        return false;
     }
 
-    return buchen(buchungen);
+    beschaeftigt = true;
+
+    const aktuelleSitzung = sitzung;
+    const uid = auth.currentUser.uid;
+
+    aktualisieren();
+
+    $("suchStatus").textContent =
+        "Buchung wird gespeichert ...";
+
+    try {
+
+        const id = await produktId(artikel);
+
+        const produktRef = doc(db, "produkte", id);
+
+        await runTransaction(db, async transaktion => {
+
+            const dokument = await transaktion.get(
+                produktRef
+            );
+
+            const bisher = dokument.exists()
+                ? dokument.data()
+                : {};
+
+            const chargen = { ...(bisher.chargen || {}) };
+
+            const teile = [];
+
+            for (const menge of Object.values(chargen)) {
+
+                if (typeof menge !== "number" ||
+                    !Number.isFinite(menge) ||
+                    menge < 0) {
+
+                    throw new Error(
+                        "Ungültige Bestandsdaten."
+                    );
+                }
+            }
+
+            // Lebensmittel einlagern
+
+            if (artikel.typ === "Zugang") {
+
+                const schluessel = artikel.mhd || "ohne";
+
+                chargen[schluessel] = runden(
+                    (chargen[schluessel] || 0)
+                    + artikel.menge
+                );
+
+                teile.push({
+                    menge: artikel.menge,
+                    mhd: artikel.mhd || ""
+                });
+
+            } else {
+
+                // Frühestes MHD zuerst entnehmen
+
+                const schluesselListe = Object.keys(chargen)
+                    .filter(key =>
+                        chargen[key] > 0 &&
+                        (zielMhd === null ||
+                            key === (zielMhd || "ohne"))
+                    )
+                    .sort((a, b) =>
+                        (a === "ohne" ? "9999" : a)
+                            .localeCompare(
+                                b === "ohne" ? "9999" : b
+                            )
+                    );
+
+                const vorhanden = runden(
+                    schluesselListe.reduce(
+                        (summe, key) =>
+                            summe + chargen[key], 0
+                    )
+                );
+
+                if (vorhanden < artikel.menge) {
+
+                    throw new Error(
+                        "Nicht genug Bestand. Verfügbar: "
+                        + mengeFormatieren(vorhanden)
+                        + " " + artikel.einheit
+                    );
+                }
+
+                let rest = artikel.menge;
+
+                for (const key of schluesselListe) {
+
+                    if (rest <= 0) break;
+
+                    const teil = Math.min(
+                        rest, chargen[key]
+                    );
+
+                    chargen[key] = runden(
+                        chargen[key] - teil
+                    );
+
+                    teile.push({
+                        menge: teil,
+                        mhd: key === "ohne" ? "" : key
+                    });
+
+                    rest = runden(rest - teil);
+                }
+            }
+
+            // Leere Chargen entfernen
+
+            for (const key of Object.keys(chargen)) {
+
+                if (chargen[key] <= 0) {
+                    delete chargen[key];
+                }
+            }
+
+            const gesamt = runden(
+                Object.values(chargen).reduce(
+                    (summe, menge) => summe + menge, 0
+                )
+            );
+
+            const name = bisher.name || artikel.name;
+
+            const barcode =
+                artikel.barcode || bisher.barcode || "";
+
+            // Gemeinsamen Bestand speichern
+
+            transaktion.set(produktRef, {
+                name: name,
+                barcode: barcode,
+                einheit: artikel.einheit,
+                menge: gesamt,
+                chargen: chargen,
+                aktualisiert: serverTimestamp()
+            });
+
+            // Buchungsjournal gleichzeitig aktualisieren
+
+            for (const teil of teile) {
+
+                const journalRef = doc(
+                    collection(db, "journal")
+                );
+
+                transaktion.set(journalRef, {
+                    name: name,
+                    barcode: barcode,
+                    menge: teil.menge,
+                    einheit: artikel.einheit,
+                    mhd: teil.mhd,
+                    typ: artikel.typ,
+                    zeit: serverTimestamp(),
+                    uid: uid
+                });
+            }
+        });
+
+        if (aktuelleSitzung !== sitzung) return false;
+
+        $("suchStatus").textContent =
+            "✅ " + artikel.typ + " erfolgreich gebucht.";
+
+        return true;
+
+    } catch (fehler) {
+
+        console.error(fehler);
+
+        if (aktuelleSitzung !== sitzung) return false;
+
+        $("suchStatus").textContent =
+            fehler.message.startsWith("Nicht genug Bestand")
+                ? "❌ " + fehler.message
+                : "❌ Buchung fehlgeschlagen. Verbindung und Zugriff prüfen.";
+
+        return false;
+
+    } finally {
+
+        if (aktuelleSitzung === sitzung) {
+            beschaeftigt = false;
+            aktualisieren();
+        }
+    }
 }
 
 
 // DATUM UND MENGE FORMATIEREN
 
 function datumFormatieren(datum) {
+
     return datum
         ? datum.split("-").reverse().join(".")
         : "–";
 }
 
 function mengeFormatieren(menge) {
+
     return Number(menge).toLocaleString("de-DE", {
         maximumFractionDigits: 3
     });
 }
 
+function zeitFormatieren(zeit) {
+
+    if (!zeit) return "Wird gespeichert ...";
+
+    const datum = typeof zeit.toDate === "function"
+        ? zeit.toDate()
+        : new Date(zeit);
+
+    return datum.toLocaleString("de-DE");
+}
+
 
 // BESTAND ANZEIGEN
 
-function anzeigen() {
+function bestandAnzeigen() {
 
-    journalAnzeigen();
+    const bestand = $("bestand");
 
     bestand.replaceChildren();
 
-    const liste = bestandBerechnen();
+    const liste = produkte.filter(
+        produkt => produkt.menge > 0
+    );
 
     if (liste.length === 0) {
-        bestand.textContent = "Dein Kühlschrank ist leer.";
+
+        bestand.textContent =
+            "Dein Kühlschrank ist leer.";
+
         return;
     }
 
-    for (const artikel of liste) {
+    for (const produkt of liste) {
 
-        const zeile = document.createElement("div");
-        zeile.className = "artikel";
+        for (const [key, menge] of Object.entries(
+            produkt.chargen || {}
+        )) {
 
-        // Mindesthaltbarkeit prüfen
+            if (menge <= 0) continue;
 
-        if (artikel.mhd) {
+            const mhd = key === "ohne" ? "" : key;
 
-            const heute = new Date();
-            heute.setHours(0, 0, 0, 0);
+            const artikel = {
+                name: produkt.name,
+                einheit: produkt.einheit,
+                barcode: produkt.barcode || "",
+                menge: menge,
+                mhd: mhd
+            };
 
-            const ablauf = new Date(
-                artikel.mhd + "T00:00:00"
-            );
+            const zeile = document.createElement("div");
 
-            const bald = new Date(heute);
-            bald.setDate(bald.getDate() + 3);
+            zeile.className = "artikel";
 
-            if (ablauf < heute) {
-                zeile.classList.add("abgelaufen");
-            } else if (ablauf <= bald) {
-                zeile.classList.add("warnung");
+            // MHD-Warnungen
+
+            if (mhd) {
+
+                const heute = new Date();
+                heute.setHours(0, 0, 0, 0);
+
+                const ablauf = new Date(mhd + "T00:00:00");
+
+                const bald = new Date(heute);
+                bald.setDate(bald.getDate() + 3);
+
+                if (ablauf < heute) {
+                    zeile.classList.add("abgelaufen");
+                } else if (ablauf <= bald) {
+                    zeile.classList.add("warnung");
+                }
             }
-        }
 
-        const info = document.createElement("span");
+            const info = document.createElement("span");
 
-        info.textContent =
-            `${artikel.name} – ` +
-            `${mengeFormatieren(artikel.menge)} ${artikel.einheit}` +
-            (artikel.mhd
-                ? ` | MHD: ${datumFormatieren(artikel.mhd)}`
-                : "");
+            info.textContent =
+                artikel.name + " – "
+                + mengeFormatieren(menge)
+                + " " + artikel.einheit
+                + (mhd
+                    ? " | MHD: " + datumFormatieren(mhd)
+                    : "");
 
-        // Schnell-Entnahme
+            const minus = document.createElement("button");
 
-        const minus = document.createElement("button");
-        minus.textContent = "−";
+            minus.textContent = "−";
 
-        minus.onclick = function () {
+            minus.disabled = !istOnline() || beschaeftigt;
 
-            buchen([{
+            minus.onclick = () => buchen({
                 ...artikel,
-                menge: Math.min(1, artikel.menge),
-                typ: "Entnahme",
-                zeit: new Date().toISOString()
-            }]);
-        };
+                menge: Math.min(1, menge),
+                typ: "Entnahme"
+            }, mhd);
 
-        // Schnell-Zugang
+            const plus = document.createElement("button");
 
-        const plus = document.createElement("button");
-        plus.textContent = "+";
+            plus.textContent = "+";
 
-        plus.onclick = function () {
+            plus.disabled = !istOnline() || beschaeftigt;
 
-            buchen([{
+            plus.onclick = () => buchen({
                 ...artikel,
                 menge: 1,
-                typ: "Zugang",
-                zeit: new Date().toISOString()
-            }]);
-        };
+                typ: "Zugang"
+            });
 
-        zeile.append(info, minus, plus);
-        bestand.appendChild(zeile);
+            zeile.append(info, minus, plus);
+
+            bestand.appendChild(zeile);
+        }
     }
 }
 
 
-// AUTOMATISCHE PRODUKTSUCHE
+// PRODUKTSUCHE
 
 $("produktSuche").addEventListener(
     "click", produktSuchen
@@ -307,15 +760,22 @@ async function produktSuchen() {
 
     const barcode = $("barcode").value.trim();
 
+    const aktuelleSitzung = sitzung;
+
     if (!barcode) {
-        meldung.textContent = "Bitte Barcode eingeben.";
+
+        $("suchStatus").textContent =
+            "Bitte Barcode eingeben.";
+
         return;
     }
 
-    // Bekannte Produkte zuerst lokal suchen
+    // Bereits bekannte Produkte in der Cloud suchen
 
-    const bekannt = [...journal].reverse().find(
-        artikel => artikel.barcode === barcode
+    const bekannt = produkte.find(
+        produkt => produkt.barcode === barcode
+    ) || journal.find(
+        eintrag => eintrag.barcode === barcode
     );
 
     if (bekannt) {
@@ -323,13 +783,14 @@ async function produktSuchen() {
         $("name").value = bekannt.name;
         $("einheit").value = bekannt.einheit;
 
-        meldung.textContent =
+        $("suchStatus").textContent =
             "✅ Bekanntes Produkt gefunden.";
 
         return;
     }
 
-    meldung.textContent = "Produkt wird gesucht ...";
+    $("suchStatus").textContent =
+        "Produkt wird gesucht ...";
 
     try {
 
@@ -339,150 +800,180 @@ async function produktSuchen() {
             + "?fields=product_name,brands"
         );
 
+        if (aktuelleSitzung !== sitzung ||
+            $("barcode").value.trim() !== barcode) return;
+
         if (antwort.status === 404) {
-            meldung.textContent = "Produkt unbekannt.";
+
+            $("suchStatus").textContent =
+                "Produkt unbekannt. Bitte Namen eingeben.";
+
             return;
         }
 
         if (!antwort.ok) {
-            throw new Error("Online-Suche fehlgeschlagen.");
+            throw new Error("Produktsuche fehlgeschlagen.");
         }
 
         const daten = await antwort.json();
 
-        if ($("barcode").value.trim() !== barcode) return;
+        if (aktuelleSitzung !== sitzung ||
+            $("barcode").value.trim() !== barcode) return;
 
-        if (daten.status === 1 && daten.product?.product_name) {
+        if (daten.status === 1 &&
+            daten.product?.product_name) {
 
             $("name").value = daten.product.product_name;
 
-            meldung.textContent =
+            $("suchStatus").textContent =
                 "✅ Gefunden: " + daten.product.product_name;
 
         } else {
 
-            meldung.textContent =
+            $("suchStatus").textContent =
                 "Produkt unbekannt. Bitte Namen eingeben.";
         }
 
     } catch (fehler) {
 
-        meldung.textContent =
-            "Online-Suche nicht verfügbar.";
+        if (aktuelleSitzung !== sitzung) return;
+
+        $("suchStatus").textContent =
+            "Online-Produktsuche nicht verfügbar.";
     }
 }
 
 
 // BARCODE-SCANNER
 
-const startButton = $("scannerStart");
-const stopButton = $("scannerStop");
-const reader = $("reader");
+$("scannerStart").addEventListener(
+    "click", scannerStarten
+);
 
-startButton.addEventListener("click", scannerStarten);
-stopButton.addEventListener("click", scannerStoppen);
+$("scannerStop").addEventListener(
+    "click", () => scannerStoppen()
+);
 
 async function scannerStarten() {
 
-    if (scanner) return;
+    if (scanner || !freigeschaltet) return;
 
-    if (typeof Html5Qrcode === "undefined") {
+    if (typeof window.Html5Qrcode === "undefined") {
 
-        meldung.textContent =
+        $("suchStatus").textContent =
             "Scanner konnte nicht geladen werden.";
 
         return;
     }
 
     barcodeErkannt = false;
-    reader.hidden = false;
-    startButton.disabled = true;
 
-    meldung.textContent = "Kamera wird gestartet ...";
+    $("reader").hidden = false;
+    $("scannerStart").disabled = true;
+
+    $("suchStatus").textContent =
+        "Kamera wird gestartet ...";
 
     try {
 
-        scanner = new Html5Qrcode("reader", {
+        const formate = window.Html5QrcodeSupportedFormats;
+
+        scanner = new window.Html5Qrcode("reader", {
 
             formatsToSupport: [
-                Html5QrcodeSupportedFormats.EAN_13,
-                Html5QrcodeSupportedFormats.EAN_8,
-                Html5QrcodeSupportedFormats.UPC_A,
-                Html5QrcodeSupportedFormats.UPC_E,
-                Html5QrcodeSupportedFormats.CODE_128
+                formate.EAN_13,
+                formate.EAN_8,
+                formate.UPC_A,
+                formate.UPC_E,
+                formate.CODE_128
             ]
         });
 
-        await scanner.start(
+        const aktuellerScanner = scanner;
+
+        await aktuellerScanner.start(
 
             { facingMode: "environment" },
             { fps: 10 },
 
-            async function (barcode) {
+            async barcode => {
 
-                if (barcodeErkannt) return;
+                if (barcodeErkannt || !freigeschaltet ||
+                    scanner !== aktuellerScanner) return;
 
                 barcodeErkannt = true;
 
                 $("barcode").value = barcode;
 
                 await scannerStoppen();
-                await produktSuchen();
+
+                if (freigeschaltet) {
+                    await produktSuchen();
+                }
             },
 
-            function () {}
+            () => {}
         );
 
-        if (scanner && !barcodeErkannt) {
+        if (scanner === aktuellerScanner &&
+            !barcodeErkannt && freigeschaltet) {
 
-            stopButton.hidden = false;
+            $("scannerStop").hidden = false;
 
-            meldung.textContent =
+            $("suchStatus").textContent =
                 "Barcode vor die Kamera halten.";
+
+        } else {
+
+            try {
+                await aktuellerScanner.stop();
+                aktuellerScanner.clear();
+            } catch (fehler) {
+                // Scanner wurde bereits geschlossen
+            }
         }
 
     } catch (fehler) {
 
-        await scannerStoppen();
+        await scannerStoppen(false);
 
-        meldung.textContent =
-            "Kamera nicht verfügbar. Bitte Zugriff prüfen.";
+        $("suchStatus").textContent =
+            "Kamera nicht verfügbar. Zugriff prüfen.";
     }
 }
 
-
-// KAMERA AUSSCHALTEN
-
-async function scannerStoppen() {
+async function scannerStoppen(zeigeMeldung = true) {
 
     barcodeErkannt = true;
 
-    if (scanner) {
+    const alterScanner = scanner;
+
+    scanner = null;
+
+    if (alterScanner) {
 
         try {
-            await scanner.stop();
-        } catch (fehler) {
-            console.error(fehler);
-        }
+            await alterScanner.stop();
+        } catch (fehler) {}
 
         try {
-            scanner.clear();
-        } catch (fehler) {
-            console.error(fehler);
-        }
-
-        scanner = null;
+            alterScanner.clear();
+        } catch (fehler) {}
     }
 
-    reader.hidden = true;
-    stopButton.hidden = true;
-    startButton.disabled = false;
+    $("reader").hidden = true;
+    $("scannerStop").hidden = true;
+    $("scannerStart").disabled = false;
 
-    meldung.textContent = "Scanner geschlossen.";
+    if (zeigeMeldung) {
+
+        $("suchStatus").textContent =
+            "Scanner geschlossen.";
+    }
 }
 
 
-// BUCHUNGSJOURNAL ANZEIGEN
+// GEMEINSAMES BUCHUNGSJOURNAL
 
 function journalAnzeigen() {
 
@@ -497,6 +988,7 @@ function journalAnzeigen() {
     if (journal.length === 0) {
 
         const zeile = document.createElement("tr");
+
         const zelle = document.createElement("td");
 
         zelle.colSpan = 6;
@@ -508,14 +1000,12 @@ function journalAnzeigen() {
         return;
     }
 
-    // Neueste Buchungen zuerst anzeigen
-
-    for (const eintrag of [...journal].reverse()) {
+    for (const eintrag of journal) {
 
         const zeile = document.createElement("tr");
 
         const werte = [
-            new Date(eintrag.zeit).toLocaleString("de-DE"),
+            zeitFormatieren(eintrag.zeit),
             eintrag.typ,
             eintrag.name,
             mengeFormatieren(eintrag.menge)
@@ -546,13 +1036,17 @@ function journalAnzeigen() {
 }
 
 
-// CSV-EXPORT FÜR EXCEL
+// CSV-EXPORT
 
-$("csvExport").addEventListener("click", csvExportieren);
+$("csvExport").addEventListener("click", () => {
 
-function csvExportieren() {
+    csvExportieren(
+        [...journal].reverse(),
+        "kuehlschrank_journal"
+    );
+});
 
-    // Sonderzeichen und CSV-Formeln sicher behandeln
+function csvExportieren(daten, dateiname) {
 
     function csvFeld(wert) {
 
@@ -565,25 +1059,23 @@ function csvExportieren() {
         return '"' + text.replace(/"/g, '""') + '"';
     }
 
-    const zeilen = [
-        [
-            "Zeitpunkt",
-            "Buchung",
-            "Artikel",
-            "Menge",
-            "Einheit",
-            "MHD",
-            "Barcode"
-        ]
-    ];
+    const zeilen = [[
+        "Zeitpunkt",
+        "Buchung",
+        "Artikel",
+        "Menge",
+        "Einheit",
+        "MHD",
+        "Barcode"
+    ]];
 
-    for (const eintrag of journal) {
+    for (const eintrag of daten) {
 
         zeilen.push([
-            new Date(eintrag.zeit).toLocaleString("de-DE"),
+            zeitFormatieren(eintrag.zeit),
             eintrag.typ,
             eintrag.name,
-            String(Number(eintrag.menge.toFixed(6)))
+            String(runden(Number(eintrag.menge)))
                 .replace(".", ","),
             eintrag.einheit,
             eintrag.mhd
@@ -597,8 +1089,6 @@ function csvExportieren() {
         .map(zeile => zeile.map(csvFeld).join(";"))
         .join("\r\n");
 
-    // UTF-8-Kennung für deutsche Umlaute in Excel
-
     const datei = new Blob(
         ["\uFEFF" + csv],
         { type: "text/csv;charset=utf-8;" }
@@ -611,7 +1101,7 @@ function csvExportieren() {
     link.href = url;
 
     link.download =
-        "kuehlschrank_journal_"
+        dateiname + "_"
         + new Date().toISOString().slice(0, 10)
         + ".csv";
 
@@ -625,7 +1115,30 @@ function csvExportieren() {
 }
 
 
-// APP STARTEN
+// ALTE LOKALE BUCHUNGEN SICHERN
 
-modusWaehlen("Zugang");
-anzeigen();
+let lokaleDaten = [];
+
+try {
+
+    const alt = JSON.parse(
+        localStorage.getItem("kuehlschrank") || "[]"
+    );
+
+    if (Array.isArray(alt)) {
+        lokaleDaten = alt;
+    }
+
+} catch (fehler) {
+    console.error(fehler);
+}
+
+$("lokaleSicherung").hidden = lokaleDaten.length === 0;
+
+$("lokaleSicherung").addEventListener("click", () => {
+
+    csvExportieren(
+        lokaleDaten,
+        "kuehlschrank_lokale_sicherung"
+    );
+});

@@ -81,7 +81,53 @@ button:disabled {
     display: none !important;
 }
 
-/* Zugangs- und Entnahmemodus */
+/* Benutzerkonto und Anmeldung */
+
+#loginBereich {
+    max-width: 440px;
+    margin: 40px auto;
+}
+
+#kontoBereich {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+#benutzerEmail {
+    font-size: 14px;
+    color: #475569;
+    overflow-wrap: anywhere;
+}
+
+#abmelden {
+    background: #64748b;
+    margin: 0;
+}
+
+#loginStatus {
+    font-size: 14px;
+    color: #475569;
+}
+
+#syncStatus {
+    padding: 12px;
+    margin-bottom: 16px;
+    border-radius: 10px;
+    background: #dbeafe;
+    color: #1e40af;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+#syncStatus.online {
+    background: #dcfce7;
+    color: #166534;
+}
+
+/* Buchungsmodi */
 
 .modus {
     display: flex;
@@ -137,17 +183,21 @@ button:disabled {
     display: none;
 }
 
-/* Artikelbestand */
+/* Aktueller Bestand */
 
 .artikel {
     display: grid;
-    grid-template-columns: 1fr auto auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
     gap: 10px;
     padding: 14px;
     margin-bottom: 10px;
     border: 1px solid #e2e8f0;
     border-radius: 10px;
+}
+
+.artikel span {
+    overflow-wrap: anywhere;
 }
 
 .artikel button {
@@ -212,7 +262,8 @@ td {
     font-weight: 600;
 }
 
-#csvExport {
+#csvExport,
+#lokaleSicherung {
     background: #2563eb;
     margin-top: 16px;
 }

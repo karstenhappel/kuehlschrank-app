@@ -1,0 +1,138 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // PROJEKT KÜHLSCHRANK
+    // Familie Happel
+    // Version 2.2.1
+
+    // ANMELDUNG PRÜFEN
+
+    function angemeldet() {
+      return request.auth != null;
+    }
+
+    // FREIGESCHALTETE MITGLIEDER PRÜFEN
+
+    function istMitglied() {
+      return angemeldet()
+        && exists(
+          /databases/$(database)/documents/Mitglieder/$(request.auth.uid)
+        )
+        && get(
+          /databases/$(database)/documents/Mitglieder/$(request.auth.uid)
+        ).data.aktiv == true;
+    }
+
+    // PRODUKTDATEN PRÜFEN
+
+    function produktGueltig() {
+      let daten = request.resource.data;
+
+      return daten.keys().hasAll([
+        'name',
+        'barcode',
+        'einheit',
+        'menge',
+        'chargen',
+        'aktualisiert'
+      ])
+      && daten.keys().hasOnly([
+        'name',
+        'barcode',
+        'einheit',
+        'menge',
+        'chargen',
+        'aktualisiert'
+      ])
+      && daten.name is string
+      && daten.name.size() > 0
+      && daten.barcode is string
+      && daten.einheit is string
+      && (daten.menge is int || daten.menge is float)
+      && daten.menge >= 0
+      && daten.chargen is map
+      && daten.aktualisiert == request.time;
+    }
+
+    // JOURNALDATEN PRÜFEN
+
+    function journalGueltig() {
+      let daten = request.resource.data;
+
+      return daten.keys().hasAll([
+        'name',
+        'barcode',
+        'menge',
+        'einheit',
+        'mhd',
+        'typ',
+        'zeit',
+        'uid'
+      ])
+      && daten.keys().hasOnly([
+        'name',
+        'barcode',
+        'menge',
+        'einheit',
+        'mhd',
+        'typ',
+        'zeit',
+        'uid'
+      ])
+      && daten.name is string
+      && daten.name.size() > 0
+      && daten.barcode is string
+      && daten.einheit is string
+      && daten.mhd is string
+      && (daten.menge is int || daten.menge is float)
+      && daten.menge > 0
+      && daten.typ in ['Zugang', 'Entnahme']
+      && daten.uid == request.auth.uid
+      && daten.zeit == request.time;
+    }
+
+    // MITGLIEDER
+
+    match /Mitglieder/{uid} {
+
+      allow get: if angemeldet()
+        && request.auth.uid == uid;
+
+      allow list: if false;
+
+      allow create, update, delete: if false;
+    }
+
+    // KÜHLSCHRANKBESTAND
+
+    match /produkte/{produktId} {
+
+      allow read: if istMitglied();
+
+      allow create, update: if istMitglied()
+        && produktGueltig();
+
+      allow delete: if false;
+    }
+
+    // BUCHUNGSJOURNAL
+
+    match /journal/{journalId} {
+
+      allow read: if istMitglied();
+
+      allow create: if istMitglied()
+        && journalGueltig();
+
+      allow update, delete: if false;
+    }
+
+    // ALLE ANDEREN ZUGRIFFE SPERREN
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
